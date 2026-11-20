@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dürüst Istanbul</title>
+<meta name="description" content="Faire Preise in Istanbul, von Touristen geprüft. Orte, Sterne, Richtpreise und Touristen-Chat.">
+<meta name="theme-color" content="#1a4fb4">
+<meta property="og:title" content="Dürüst Istanbul – hier wirst du nicht übers Ohr gehauen">
+<meta property="og:description" content="Touristen empfehlen Orte mit fairen Preisen. Mit Taxi-Rechner und Richtpreisen.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: eine Handy-Spalte, Kopf, scrollender Bereich, Tab-Leiste unten.
+   Erkennungszeichen: das gelbe Basar-Preisschild. Alles andere bleibt ruhig. */
+:root{
+  --bg:#eaf1f4; --surface:#ffffff; --ink:#0d2536; --muted:#526d7e; --line:#cfdce3;
+  --brand:#1a4fb4; --brand-ink:#ffffff; --aqua:#0b858d;
+  --tag:#ffe27a; --tag-ink:#33270a;
+  --good:#17754a; --warn:#96600a; --bad:#b3261e;
+  --good-bg:#dff3e8; --warn-bg:#fbeccd; --bad-bg:#fbe0dd; --neu-bg:#e3ebf0;
+  --display:"Bricolage Grotesque","Trebuchet MS",system-ui,sans-serif;
+  --body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#071822; --surface:#0f2735; --ink:#e4eef4; --muted:#8eaaba; --line:#21404f;
+    --brand:#7aa8ff; --brand-ink:#06142a; --aqua:#45c6cd;
+    --tag:#f1d369; --tag-ink:#2a1f05;
+    --good:#62d6a0; --warn:#f0b955; --bad:#ff8f86;
+    --good-bg:#123a2a; --warn-bg:#3d2e0e; --bad-bg:#45201d; --neu-bg:#1a3544;
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--body)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--aqua);outline-offset:2px}
+#app{height:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column;background:var(--bg)}
+header{padding:14px 16px 10px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.mark{font:800 28px/1 var(--display);letter-spacing:-.03em;color:var(--brand)}
+.mark i{font-style:normal;color:var(--aqua)}
+.sub{font-size:13px;color:var(--muted)}
+#banner{margin:0 16px 8px;padding:8px 12px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-size:14px}
+main{flex:1;min-height:0;position:relative}
+.view{position:absolute;inset:0;overflow-y:auto;padding:4px 16px 20px;display:none;flex-direction:column;gap:12px}
+.view.on{display:flex}
+nav{display:flex;border-top:1px solid var(--line);background:var(--surface);padding-bottom:env(safe-area-inset-bottom)}
+nav a{flex:1;text-align:center;padding:8px 4px 10px;text-decoration:none;color:var(--muted);font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav a svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav a.on{color:var(--brand)}
+h2{font:700 20px/1.2 var(--display);margin:6px 0 0;text-wrap:balance}
+h3{font:700 15px/1.2 var(--display);margin:0;letter-spacing:.01em}
+p{margin:0}
+.muted{color:var(--muted);font-size:14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+input[type=text],input[type=email],input[type=number],input[type=search],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+textarea{min-height:76px;resize:vertical}
+label{font-size:13px;font-weight:600;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.btn{padding:10px 14px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-weight:600;cursor:pointer;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;gap:6px}
+.btn.pri{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.btn.sm{padding:6px 10px;font-size:13px}
+.btn.danger{color:var(--bad)}
+.btn[disabled]{opacity:.5;cursor:default}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.chip{white-space:nowrap;padding:6px 12px;border-radius:99px;border:1px solid var(--line);background:var(--surface);font-size:13px;font-weight:600;cursor:pointer;color:var(--muted)}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+button.card{text-align:left;cursor:pointer;width:100%}
+.card .name{font:700 17px/1.2 var(--display);overflow-wrap:anywhere}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap}
+.pill.good{background:var(--good-bg);color:var(--good)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.bad{background:var(--bad-bg);color:var(--bad)}
+.pill.neu{background:var(--neu-bg);color:var(--muted)}
+.pill.kind{border:1px solid var(--line);color:var(--ink)}
+.stars{color:var(--warn);letter-spacing:1px;font-size:15px}
+.meta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tags{display:flex;gap:8px 12px;flex-wrap:wrap}
+.tag{background:var(--tag);color:var(--tag-ink);padding:5px 10px 5px 20px;font-size:13px;font-weight:600;position:relative;
+  clip-path:polygon(10px 0,100% 0,100% 100%,10px 100%,0 50%);font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}
+.tag::before{content:"";position:absolute;left:9px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--surface)}
+.tag b{font:700 14px var(--display);margin-left:6px;white-space:nowrap}
+.plist{display:flex;flex-direction:column}
+.plist .pr{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px dashed var(--line);font-variant-numeric:tabular-nums}
+.plist .pr:last-child{border-bottom:0}
+.pr .v{text-align:right;white-space:nowrap;font-weight:600}
+.pr .v small{display:block;font-weight:400;color:var(--muted)}
+.pr .l small{display:block;color:var(--muted)}
+#sheet{position:fixed;inset:0;background:rgba(4,16,24,.55);display:none;align-items:flex-end;justify-content:center;z-index:5}
+#sheet.on{display:flex}
+#sheetBox{background:var(--bg);width:100%;max-width:520px;max-height:92%;overflow-y:auto;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{flex:1;padding:9px 8px;border:0;background:var(--surface);font-weight:600;cursor:pointer;color:var(--muted);font-size:14px}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.starpick{display:flex;gap:4px}
+.starpick button{font-size:30px;line-height:1;background:none;border:0;cursor:pointer;color:var(--line);padding:2px}
+.starpick button.on{color:var(--warn)}
+.rev{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:4px}
+.rev img,.msg img{max-width:100%;border-radius:8px;max-height:260px;object-fit:cover;align-self:flex-start}
+.itemrow{display:grid;grid-template-columns:1fr 104px 36px;gap:6px}
+#v-chat{padding-bottom:0}
+#chatList{flex:1;display:flex;flex-direction:column;gap:8px}
+.msg{background:var(--surface);border:1px solid var(--line);border-radius:12px 12px 12px 2px;padding:8px 12px;max-width:86%;align-self:flex-start;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;border-radius:12px 12px 2px 12px;background:var(--neu-bg)}
+.msg .who{font-size:12px;font-weight:600;color:var(--aqua)}
+.msg .del{background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer;padding:0;align-self:flex-end}
+#chatBar{position:sticky;bottom:0;background:var(--bg);padding:8px 0 10px;display:flex;gap:6px;align-items:center}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;display:none;z-index:9;max-width:90%}
+a{color:var(--brand)}
+.hide{display:none!important}
+@media (prefers-reduced-motion:no-preference){#sheetBox{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="mark">dürüst<i>.</i></span>
+    <span class="sub">Istanbul · faire Preise, von Touristen geprüft</span>
+  </header>
+  <div id="banner" class="hide"></div>
+  <main>
+    <section class="view" id="v-orte">
+      <div class="row">
+        <input class="grow" type="search" id="q" placeholder="Ort, Viertel oder Produkt suchen" aria-label="Suchen">
+        <button class="btn pri" id="addBtn" type="button">+ Ort</button>
+      </div>
+      <div class="chips" id="chips"></div>
+      <div id="placeList" style="display:flex;flex-direction:column;gap:10px"><p class="muted">Lade Orte …</p></div>
+    </section>
+    <section class="view" id="v-preise"></section>
+    <section class="view" id="v-chat">
+      <h2>Touristen-Chat</h2>
+      <p class="muted">Öffentlich für alle. Fragt nach Preisen, warnt vor Abzocke, teilt Fotos.</p>
+      <div id="chatList"><p class="muted">Lade Nachrichten …</p></div>
+      <form id="chatBar">
+        <label class="btn sm" id="chatPhotoLbl" style="flex-direction:row;color:var(--ink)"><span id="chatPhotoTxt">Foto</span><input type="file" id="chatPhoto" accept="image/*" class="hide"></label>
+        <input class="grow" type="text" id="chatText" maxlength="500" placeholder="Nachricht schreiben" aria-label="Nachricht">
+        <button class="btn pri" type="submit">Senden</button>
+      </form>
+    </section>
+    <section class="view" id="v-profil"></section>
+  </main>
+  <nav>
+    <a href="#orte" data-v="orte"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Orte</a>
+    <a href="#preise" data-v="preise"><svg viewBox="0 0 24 24"><path d="M3 12l9-9h8v8l-9 9z"/><circle cx="16" cy="8" r="1.5"/></svg>Richtpreise</a>
+    <a href="#chat" data-v="chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</a>
+    <a href="#profil" data-v="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Ich</a>
+  </nav>
+</div>
+<div id="sheet"><div id="sheetBox" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status"></div>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
