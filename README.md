@@ -3,18 +3,26 @@
 Web-App für Touristen in Istanbul: Orte mit fairen Preisen finden, Sterne vergeben, im öffentlichen Chat schreiben und Empfehlungen als Bild teilen. Anbieter können ihr Geschäft anmelden und verbindliche Preise veröffentlichen.
 
 ## Funktionen
-- **Entdecken:** Kategorien (u. a. Bars & Rooftops, Shisha), Filter nach Viertel, „Gemerkt“ und „Nur geprüfte“
+- **Entdecken:** schlanke Liste ohne Preisschilder, Kategorien (u. a. Bars, Shisha), Filter nach Viertel, „Gemerkt“ und „Nur geprüfte“
 - **Recherchierte Orte:** bekannte Bars und Shisha-Cafés aus Reiseführern 2026 (`data.js`), markiert als „Von uns recherchiert“, bis Touristen sie bewerten
 - **Preis-Check:** „Ist das fair?“ für Getränke, Essen, Shisha, Taxi und Nahverkehr
-- **Hilfe:** Notrufnummern, Verhalten bei Abzocke, türkische Sätze mit Aussprache, bekannte Maschen
+- **Stars:** vom Admin ausgewählte Empfehlungen in einem eigenen Bereich
 - **Merkliste** und **App weiterempfehlen**
-- **Orte:** Tourist-Tipps und angemeldete Anbieter, sortiert nach Vertrauen (ab 3 Bewertungen und mindestens 4 Sternen im Schnitt „vertrauenswürdig“, bei „Mehr verlangt“ verliert ein Anbieter den Status)
+- **Orte:** Tourist-Tipps, angemeldete Anbieter und recherchierte Orte; Stars und geprüfte Orte stehen oben
 - **Bewertungen:** 1–5 Sterne, Text, Foto, bei Anbietern „Preis eingehalten“ oder „Mehr verlangt“
 - **Öffentliche Aufrufe** pro Eintrag
 - **Als Bild teilen:** erzeugt ein Empfehlungsbild (1080×1350) für WhatsApp und Instagram, mit Link direkt zum Eintrag
 - **Touristen-Chat** mit Fotos, live
 - **Richtpreise:** Taxi-Rechner, Nahverkehr, Streetfood, Eintritt, bekannte Maschen
 - **Auf dem Handy installierbar** (Zum Home-Bildschirm)
+
+## Sprachen
+Deutsch, English, Русский, Türkçe, فارسی (von rechts nach links), Български. Auswahl oben rechts, sonst nach Browsersprache. Texte in `i18n.js`, Inhalte je Sprache in `data.js`. Die Übersetzungen sollten vor dem Start von Muttersprachlern gegengelesen werden.
+
+## Vertrauen und Stars (nur Admin)
+- Ob ein Ort **geprüft** oder mit **Vorsicht** markiert ist und ob er ein **Star** ist, entscheidet allein der Admin. Sterne von Touristen ändern daran nichts.
+- Im Demo-Modus ist jeder Nutzer Admin, damit man es ausprobieren kann.
+- Live: Admin per SQL eintragen: `insert into public.ist_admins (user_id) values ('<UUID>');` (UUID unter *Authentication → Users*). Danach erscheint beim Admin in jedem Ort der Admin-Kasten. Admins können auch Einträge und Chat-Nachrichten löschen.
 
 ## Betriebsarten
 - **Demo-Modus** (Standard): `config.js` ist leer. Alle Daten bleiben im Browser des jeweiligen Geräts.
@@ -35,7 +43,8 @@ Repository → *Settings → Pages* → Source: *Deploy from a branch*, Branch `
 - `index.html` – Oberfläche und Gestaltung
 - `app.js` – App-Logik (Supabase- und Demo-Speicher)
 - `config.js` – Zugangsdaten (leer = Demo)
-- `data.js` – recherchierte Orte, Preis-Spannen, Sätze, Quellen
+- `i18n.js` – Oberflächentexte in 6 Sprachen
+- `data.js` – Kategorien, recherchierte Orte, Preis-Spannen, Quellen (mehrsprachig)
 - `supabase/seed.sql` – recherchierte Orte für die Datenbank (aus `data.js` erzeugt)
 - `supabase/schema.sql` – Datenbank, Rechte (RLS), Foto-Speicher
 - `manifest.webmanifest`, `icon.svg` – Installation aufs Handy

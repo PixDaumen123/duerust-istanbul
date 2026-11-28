@@ -43,7 +43,8 @@ body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--body)}
 button,input,select,textarea{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--aqua);outline-offset:2px}
 #app{height:100%;max-width:520px;margin:0 auto;display:flex;flex-direction:column;background:var(--bg)}
-header{padding:14px 16px 10px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+header{padding:14px 16px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#langSel{width:auto;padding:5px 8px;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
 .mark{font:800 28px/1 var(--display);letter-spacing:-.03em;color:var(--brand)}
 .mark i{font-style:normal;color:var(--aqua)}
 .sub{font-size:13px;color:var(--muted)}
@@ -137,6 +138,13 @@ a{color:var(--brand)}
 .big{font:800 26px/1 var(--display);color:var(--brand);text-decoration:none}
 .level{font-weight:700;letter-spacing:1px;color:var(--ink)}
 .level i{font-style:normal;color:var(--line)}
+.pill.star{background:var(--tag);color:var(--tag-ink)}
+.starcard{border-left:4px solid var(--tag)}
+.starcard .name{font-size:19px}
+.admin{border:1px dashed var(--aqua)}
+.tglrow{display:flex;flex-direction:row!important;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--ink)}
+[dir="rtl"] .tag,[dir="rtl"] .msg{direction:rtl}
+[dir="rtl"] .pr .v{text-align:left}
 .hide{display:none!important}
 @media (prefers-reduced-motion:no-preference){#sheetBox{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
 </style>
@@ -145,50 +153,52 @@ a{color:var(--brand)}
 <div id="app">
   <header>
     <span class="mark">dürüst<i>.</i></span>
-    <span class="sub">Istanbul · faire Preise, von Touristen geprüft</span>
+    <span class="sub grow" data-i18n="sub"></span>
+    <select id="langSel" aria-label="Sprache / Language"></select>
   </header>
   <div id="banner" class="hide"></div>
   <main>
     <section class="view" id="v-orte">
       <div class="row">
-        <input class="grow" type="search" id="q" placeholder="Ort, Viertel oder Produkt suchen" aria-label="Suchen">
-        <button class="btn pri" id="addBtn" type="button">+ Ort</button>
+        <input class="grow" type="search" id="q" data-i18n-ph="search">
+        <button class="btn pri" id="addBtn" type="button"></button>
       </div>
-      <div class="chips" id="chips" aria-label="Kategorien"></div>
+      <div class="chips" id="chips" ></div>
       <div class="row">
-        <select id="distSel" class="grow" aria-label="Viertel"></select>
-        <button class="chip" id="favChip" type="button" aria-pressed="false">Gemerkt</button>
-        <button class="chip" id="trustChip" type="button" aria-pressed="false">Nur geprüfte</button>
+        <select id="distSel" class="grow" data-i18n-al="f_dist"></select>
+        <button class="chip" id="favChip" type="button" aria-pressed="false" data-i18n="chip_fav"></button>
+        <button class="chip" id="trustChip" type="button" aria-pressed="false" data-i18n="chip_ok"></button>
       </div>
       <div id="catHint"></div>
-      <div id="placeList" style="display:flex;flex-direction:column;gap:10px"><p class="muted">Lade Orte …</p></div>
+      <div id="placeList" style="display:flex;flex-direction:column;gap:10px"></div>
     </section>
+    <section class="view" id="v-stars"></section>
     <section class="view" id="v-check"></section>
     <section class="view" id="v-chat">
-      <h2>Touristen-Chat</h2>
-      <p class="muted">Öffentlich für alle. Fragt nach Preisen, warnt vor Abzocke, teilt Fotos.</p>
-      <div id="chatList"><p class="muted">Lade Nachrichten …</p></div>
+      <h2 data-i18n="c_t"></h2>
+      <p class="muted" data-i18n="c_sub"></p>
+      <div id="chatList"></div>
       <form id="chatBar">
-        <label class="btn sm" id="chatPhotoLbl" style="flex-direction:row;color:var(--ink)"><span id="chatPhotoTxt">Foto</span><input type="file" id="chatPhoto" accept="image/*" class="hide"></label>
-        <input class="grow" type="text" id="chatText" maxlength="500" placeholder="Nachricht schreiben" aria-label="Nachricht">
-        <button class="btn pri" type="submit">Senden</button>
+        <label class="btn sm" id="chatPhotoLbl" style="flex-direction:row;color:var(--ink)"><span id="chatPhotoTxt" data-i18n="c_photo"></span><input type="file" id="chatPhoto" accept="image/*" class="hide"></label>
+        <input class="grow" type="text" id="chatText" maxlength="500" data-i18n-ph="c_ph">
+        <button class="btn pri" type="submit" data-i18n="c_send"></button>
       </form>
     </section>
-    <section class="view" id="v-hilfe"></section>
-    <section class="view" id="v-profil"></section>
+        <section class="view" id="v-profil"></section>
   </main>
   <nav>
-    <a href="#orte" data-v="orte"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>Entdecken</a>
-    <a href="#check" data-v="check"><svg viewBox="0 0 24 24"><path d="M3 12l9-9h8v8l-9 9z"/><circle cx="16" cy="8" r="1.5"/></svg>Preis-Check</a>
-    <a href="#chat" data-v="chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</a>
-    <a href="#hilfe" data-v="hilfe"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14"/><circle cx="12" cy="17.2" r=".6"/></svg>Hilfe</a>
-    <a href="#profil" data-v="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>Ich</a>
+    <a href="#orte" data-v="orte"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg><span data-i18n="nav_orte"></span></a>
+    <a href="#stars" data-v="stars"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg><span data-i18n="nav_stars"></span></a>
+    <a href="#check" data-v="check"><svg viewBox="0 0 24 24"><path d="M3 12l9-9h8v8l-9 9z"/><circle cx="16" cy="8" r="1.5"/></svg><span data-i18n="nav_check"></span></a>
+    <a href="#chat" data-v="chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span data-i18n="nav_chat"></span></a>
+    <a href="#profil" data-v="profil"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg><span data-i18n="nav_profil"></span></a>
   </nav>
 </div>
 <div id="sheet"><div id="sheetBox" role="dialog" aria-modal="true"></div></div>
 <div id="toast" role="status"></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="i18n.js"></script>
 <script src="data.js"></script>
 <script src="app.js"></script>
 </body>

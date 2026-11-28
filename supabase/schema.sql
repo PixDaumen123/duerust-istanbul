@@ -3,6 +3,22 @@
 -- Alle Tabellen tragen das Präfix ist_, damit sie auch in einem
 -- bestehenden Projekt neben anderen Tabellen liegen können.
 
+-- Admins (nur per SQL pflegbar) ------------------------------------
+-- Admin eintragen: insert into public.ist_admins (user_id) values ('<UUID aus Authentication → Users>');
+create table if not exists public.ist_admins (
+  user_id uuid primary key references auth.users on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.ist_admins enable row level security;
+-- keine Policies: niemand kann die Tabelle über die App lesen oder ändern
+
+create or replace function public.ist_am_admin()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.ist_admins a where a.user_id = (select auth.uid()));
+$$;
+revoke all on function public.ist_am_admin() from public;
+grant execute on function public.ist_am_admin() to anon, authenticated;
+
 -- Profile -----------------------------------------------------------
 create table if not exists public.ist_profiles (
   id uuid primary key references auth.users on delete cascade,
@@ -29,7 +45,9 @@ create table if not exists public.ist_places (
   descr text not null default '' check (char_length(descr) <= 600),
   items jsonb not null default '[]'::jsonb
     check (jsonb_typeof(items) = 'array' and jsonb_array_length(items) <= 30),
-  info jsonb not null default '{}'::jsonb check (jsonb_typeof(info) = 'object'), -- level, tip, src
+  info jsonb not null default '{}'::jsonb check (jsonb_typeof(info) = 'object'), -- level, descr/tip je Sprache, src
+  status text not null default 'neu' check (status in ('neu','ok','warn')), -- nur Admin
+  star boolean not null default false, -- nur Admin
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -46,7 +64,24 @@ create policy "ist_places anlegen" on public.ist_places for insert to authentica
 create policy "ist_places ändern" on public.ist_places for update to authenticated
   using (owner = (select auth.uid())) with check (owner = (select auth.uid()) and kind in ('tipp','anbieter'));
 create policy "ist_places löschen" on public.ist_places for delete to authenticated
-  using (owner = (select auth.uid()));
+  using (owner = (select auth.uid()) or (select public.ist_am_admin()));
+
+-- Nutzer dürfen status, star und info nie selbst setzen: nur diese Spalten sind beschreibbar
+revoke insert, update on public.ist_places from anon, authenticated;
+grant insert (kind, name, cat, dist, addr, descr, items) on public.ist_places to authenticated;
+grant update (name, cat, dist, addr, descr, items, updated_at) on public.ist_places to authenticated;
+
+-- Einstufung und Stars: ausschließlich Admins
+create or replace function public.ist_admin_set(p_place uuid, p_status text, p_star boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.ist_am_admin() then raise exception 'not allowed'; end if;
+  if p_status not in ('neu','ok','warn') then raise exception 'bad status'; end if;
+  update public.ist_places set status = p_status, star = p_star where id = p_place;
+end;
+$$;
+revoke all on function public.ist_admin_set(uuid, text, boolean) from public;
+grant execute on function public.ist_admin_set(uuid, text, boolean) to authenticated;
 
 -- Bewertungen (eine pro Person und Ort, nicht für eigene Einträge) ---
 create table if not exists public.ist_ratings (
@@ -70,7 +105,7 @@ create policy "ist_ratings anlegen" on public.ist_ratings for insert to authenti
 create policy "ist_ratings ändern" on public.ist_ratings for update to authenticated
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 create policy "ist_ratings löschen" on public.ist_ratings for delete to authenticated
-  using (user_id = (select auth.uid()));
+  using (user_id = (select auth.uid()) or (select public.ist_am_admin()));
 
 -- Profilaufrufe (jede Person/jedes Gerät zählt einmal) ---------------
 create table if not exists public.ist_views (
@@ -124,7 +159,7 @@ create policy "ist_messages lesen" on public.ist_messages for select using (true
 create policy "ist_messages schreiben" on public.ist_messages for insert to authenticated
   with check (user_id = (select auth.uid()));
 create policy "ist_messages löschen" on public.ist_messages for delete to authenticated
-  using (user_id = (select auth.uid()));
+  using (user_id = (select auth.uid()) or (select public.ist_am_admin()));
 alter publication supabase_realtime add table public.ist_messages;
 
 -- Fotos -------------------------------------------------------------

@@ -1,16 +1,16 @@
 "use strict";
 /* Dürüst Istanbul – App-Logik.
-   Zwei Speicher mit derselben Schnittstelle:
-   - SupaStore: Supabase (wenn config.js ausgefüllt ist)
-   - DemoStore: localStorage auf diesem Gerät (Demo-Modus)
-   Recherchierte Inhalte kommen aus data.js. */
+   Speicher: SupaStore (Supabase, wenn config.js ausgefüllt) oder DemoStore (nur dieses Gerät).
+   Texte: i18n.js. Recherchierte Inhalte: data.js.
+   Ob ein Ort geprüft ist oder ein Star, entscheidet allein der Admin. */
 
-const DATA = window.DUERUST_DATA || { categories: [], districts: [], places: [], checks: [], phrases: [], sources: [], taxi: { start: 71.94, km: 47.92, min: 230 } };
-const CATS = DATA.categories, DISTS = DATA.districts;
+const DATA = window.DUERUST_DATA, I18N = window.DUERUST_I18N;
+const CATS = DATA.categories, DISTS = DATA.districts.concat(["other"]);
 const CFG = window.DUERUST_CONFIG || {};
 const LIVE = !!(CFG.supabaseUrl && CFG.supabaseKey && window.supabase);
 const PHOTO_PREFIX = LIVE ? CFG.supabaseUrl.replace(/\/$/, "") + "/storage/v1/object/public/ist-photos/" : "data:image/jpeg;base64,";
-const NIGHT_CATS = ["Bars & Rooftops", "Shisha (Nargile)"];
+const LEGACY_CAT = { "Bars & Rooftops": "bars", "Shisha (Nargile)": "shisha", "Essen & Trinken": "food", "Café & Tee": "cafe", "Basar & Souvenirs": "bazaar",
+  "Gewürze & Süßes": "sweets", "Teppich & Leder": "carpet", "Schmuck": "jewelry", "Hamam & Friseur": "hamam", "Taxi & Transfer": "taxi", "Sonstiges": "other" };
 
 /* ---------- Hilfen ---------- */
 const $ = s => document.querySelector(s);
@@ -36,17 +36,29 @@ const okPhoto = u => typeof u === "string" && u.startsWith(PHOTO_PREFIX) && u.le
 const okUrl = u => typeof u === "string" && /^https:\/\/[^\s"<>]+$/.test(u);
 const rid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 function visitorId() { let v = ls.get("duerust-visitor"); if (!v) { v = rid(); ls.set("duerust-visitor", v); } return v; }
-let toastT;
-function toast(t) { const e = $("#toast"); e.textContent = t; e.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => e.style.display = "none", 3400); }
-function errMsg(e) {
-  const m = (e && (e.message || e.error_description)) || "";
-  if (/row-level security/i.test(m)) return "Das darfst du nicht. Bist du angemeldet?";
-  if (/rate limit/i.test(m)) return "Zu viele Versuche. Bitte in ein paar Minuten erneut.";
-  if (/quota|storage/i.test(m)) return "Speicher voll.";
-  return "Das hat nicht geklappt. Bitte erneut versuchen.";
+
+/* ---------- Sprache ---------- */
+const LANG_IDS = I18N.langs.map(l => l.id);
+function pickLang() {
+  const saved = ls.get("duerust-lang"); if (LANG_IDS.includes(saved)) return saved;
+  for (const n of (navigator.languages || [navigator.language || "en"])) { const c = String(n).slice(0, 2).toLowerCase(); if (LANG_IDS.includes(c)) return c; }
+  return "en";
 }
-const normStats = s => ({ n: +(s && s.n) || 0, avg: +(s && s.avg) || 0, kept: +(s && s.kept) || 0, broke: +(s && s.broke) || 0, views: +(s && s.views) || 0 });
-async function copy(text, ok) { try { await navigator.clipboard.writeText(text); toast(ok); } catch (e) { toast("Kopieren nicht möglich."); } }
+let LANG = pickLang();
+const LOCALE = { de: "de-DE", en: "en-GB", ru: "ru-RU", tr: "tr-TR", fa: "fa-IR", bg: "bg-BG" };
+function t(key, vars) {
+  let s = (I18N.t[LANG] && I18N.t[LANG][key]) || I18N.t.en[key] || I18N.t.de[key] || key;
+  if (vars) for (const k in vars) s = s.split("{" + k + "}").join(vars[k]);
+  return s;
+}
+const tx = o => !o ? "" : typeof o === "string" ? o : (o[LANG] || o.en || o.de || "");
+function applyStatic() {
+  const rtl = (I18N.langs.find(l => l.id === LANG) || {}).rtl;
+  document.documentElement.lang = LANG; document.documentElement.dir = rtl ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach(e => { e.textContent = t(e.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-ph]").forEach(e => { e.placeholder = t(e.dataset.i18nPh); e.setAttribute("aria-label", t(e.dataset.i18nPh)); });
+  document.querySelectorAll("[data-i18n-al]").forEach(e => { e.setAttribute("aria-label", t(e.dataset.i18nAl)); });
+}
 
 /* ---------- Supabase-Speicher ---------- */
 function SupaStore() {
@@ -58,12 +70,11 @@ function SupaStore() {
     async init(onAuth) {
       const { data } = await sb.auth.getSession();
       user = data.session ? data.session.user : null;
-      sb.auth.onAuthStateChange((_e, s) => {
-        const u = s ? s.user : null;
-        if ((u && u.id) !== (user && user.id)) { user = u; onAuth(); }
-      });
+      sb.auth.onAuthStateChange((_e, s) => { const u = s ? s.user : null; if ((u && u.id) !== (user && user.id)) { user = u; onAuth(); } });
     },
     uid: () => user ? user.id : null,
+    async isAdmin() { if (!user) return false; const r = await sb.rpc("ist_am_admin"); return r.data === true; },
+    async adminSet(id, status, star) { chk(await sb.rpc("ist_admin_set", { p_place: id, p_status: status, p_star: star })); },
     async signIn(email) { chk(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } })); },
     async signOut() { await sb.auth.signOut(); user = null; },
     async profile() {
@@ -74,24 +85,16 @@ function SupaStore() {
       return chk(await sb.from("ist_profiles").insert(p).select().single());
     },
     async saveProfile(p) { chk(await sb.from("ist_profiles").update({ name: p.name, role: p.role }).eq("id", user.id)); },
-    async names(ids) {
-      if (!ids.length) return {};
-      const d = chk(await sb.from("ist_profiles").select("id,name").in("id", ids));
-      return Object.fromEntries(d.map(r => [r.id, r.name]));
-    },
+    async names(ids) { if (!ids.length) return {}; const d = chk(await sb.from("ist_profiles").select("id,name").in("id", ids)); return Object.fromEntries(d.map(r => [r.id, r.name])); },
     async places() {
-      const [p, s] = await Promise.all([
-        sb.from("ist_places").select("*").order("created_at", { ascending: false }).limit(500),
-        sb.rpc("ist_place_stats")
-      ]);
-      const list = chk(p);
-      const st = Object.fromEntries((s.data || []).map(r => [r.place_id, r]));
+      const [p, s] = await Promise.all([sb.from("ist_places").select("*").order("created_at", { ascending: false }).limit(500), sb.rpc("ist_place_stats")]);
+      const list = chk(p), st = Object.fromEntries((s.data || []).map(r => [r.place_id, r]));
       return list.map(x => Object.assign(x, { st: normStats(st[x.id]) }));
     },
     async ratings(pid) { return chk(await sb.from("ist_ratings").select("*").eq("place_id", pid).order("created_at", { ascending: false })); },
     async myRatingsCount() { if (!user) return 0; const r = await sb.from("ist_ratings").select("place_id", { count: "exact", head: true }).eq("user_id", user.id); return r.count || 0; },
     async savePlace(doc, id) {
-      if (id) chk(await sb.from("ist_places").update(Object.assign({}, doc, { updated_at: new Date().toISOString() })).eq("id", id));
+      if (id) { const d = Object.assign({}, doc, { updated_at: new Date().toISOString() }); delete d.kind; chk(await sb.from("ist_places").update(d).eq("id", id)); }
       else chk(await sb.from("ist_places").insert(doc));
     },
     async deletePlace(id) { chk(await sb.from("ist_places").delete().eq("id", id)); },
@@ -108,51 +111,51 @@ function SupaStore() {
     }
   };
 }
+const normStats = s => ({ n: +(s && s.n) || 0, avg: +(s && s.avg) || 0, kept: +(s && s.kept) || 0, broke: +(s && s.broke) || 0, views: +(s && s.views) || 0 });
 
-/* ---------- Demo-Speicher (nur dieses Gerät) ---------- */
+/* ---------- Demo-Speicher (nur dieses Gerät; Demo-Nutzer ist Admin) ---------- */
 function DemoStore() {
-  const KEY = "duerust-demo-v1";
-  const now = Date.now();
+  const KEY = "duerust-demo-v2", now = Date.now(), iso = ms => new Date(now - ms).toISOString();
   const seed = () => ({
-    me: { id: "demo-ich", name: "Du (Demo)", role: "tourist" },
-    names: { "demo-a": "Lena aus Köln", "demo-b": "Murat aus Berlin", "demo-c": "Jana aus Hamburg" },
+    me: { id: "demo-ich", name: "Demo", role: "tourist" },
+    names: { "demo-a": "Lena, Köln", "demo-b": "Murat, Berlin", "demo-c": "Anna, Kazan" },
+    admin: { "beispiel-gewuerz": { status: "ok", star: true } },
     places: [
-      { id: "beispiel-tee", owner: "demo-a", kind: "tipp", name: "Beispiel: Teestube am Fähranleger", cat: "Café & Tee", dist: "Karaköy",
-        addr: "Beispieleintrag", descr: "So sieht ein Tipp von Touristen aus.", items: [{ n: "Çay", p: 25 }, { n: "Simit", p: 20 }, { n: "Türkischer Kaffee", p: 90 }], created_at: new Date(now - 864e5).toISOString() },
-      { id: "beispiel-gewuerz", owner: "demo-b", kind: "anbieter", name: "Beispiel: Gewürzstand Musterhändler", cat: "Gewürze & Süßes", dist: "Eminönü",
-        addr: "Beispieleintrag", descr: "So sieht ein Anbieter mit verbindlichen Preisen aus.", items: [{ n: "Lokum gemischt, 500 g", p: 350 }, { n: "Sumak, 100 g", p: 80 }, { n: "Baklava, 1 kg", p: 900 }], created_at: new Date(now - 2 * 864e5).toISOString() }
+      { id: "beispiel-tee", owner: "demo-a", kind: "tipp", name: "Beispiel: Teestube am Fähranleger", cat: "cafe", dist: "Karaköy", addr: "", descr: "Çay zum normalen Preis, direkt am Wasser.",
+        items: [{ n: "Çay", p: 25 }, { n: "Simit", p: 20 }], created_at: iso(864e5) },
+      { id: "beispiel-gewuerz", owner: "demo-b", kind: "anbieter", name: "Beispiel: Gewürzstand Musterhändler", cat: "sweets", dist: "Eminönü", addr: "", descr: "Beispiel für einen Anbieter mit verbindlichen Preisen.",
+        items: [{ n: "Lokum 500 g", p: 350 }, { n: "Sumak 100 g", p: 80 }, { n: "Baklava 1 kg", p: 900 }], created_at: iso(2 * 864e5) }
     ],
     ratings: [
-      { place_id: "beispiel-gewuerz", user_id: "demo-a", stars: 5, kept: true, body: "Preis wie in der App, nichts aufgeschlagen.", created_at: new Date(now - 5e6).toISOString() },
-      { place_id: "beispiel-gewuerz", user_id: "demo-c", stars: 4, kept: true, body: "Fair und freundlich.", created_at: new Date(now - 7e6).toISOString() },
-      { place_id: "beispiel-gewuerz", user_id: "demo-x", stars: 5, kept: true, body: "Preise hängen auch am Stand aus.", created_at: new Date(now - 9e6).toISOString() },
-      { place_id: "beispiel-tee", user_id: "demo-c", stars: 5, kept: null, body: "Tee zum normalen Preis, direkt am Wasser.", created_at: new Date(now - 3e6).toISOString() }
+      { place_id: "beispiel-gewuerz", user_id: "demo-a", stars: 5, kept: true, body: "Preis wie in der App.", created_at: iso(5e6) },
+      { place_id: "beispiel-gewuerz", user_id: "demo-c", stars: 4, kept: true, body: "Честно и дружелюбно.", created_at: iso(7e6) },
+      { place_id: "beispiel-tee", user_id: "demo-c", stars: 5, kept: null, body: "", created_at: iso(3e6) }
     ],
-    views: { "beispiel-gewuerz": ["demo-a", "demo-b", "demo-c", "demo-x"], "beispiel-tee": ["demo-c", "demo-a"] },
+    views: { "beispiel-gewuerz": ["demo-a", "demo-b", "demo-c"], "beispiel-tee": ["demo-c"] },
     messages: [
-      { id: 1, user_id: "demo-c", body: "Was zahlt ihr gerade für ein Taxi vom Flughafen IST nach Sultanahmet?", created_at: new Date(now - 4e6).toISOString() },
-      { id: 2, user_id: "demo-b", body: "Mit Taxameter um die 2.300 ₺. Festpreis-Angebote am Ausgang einfach ablehnen.", created_at: new Date(now - 3.6e6).toISOString() }
+      { id: 1, user_id: "demo-c", body: "Taxi IST → Sultanahmet?", created_at: iso(4e6) },
+      { id: 2, user_id: "demo-b", body: "Mit Taxameter um die 2.300 ₺. Festpreise ablehnen.", created_at: iso(3.6e6) }
     ]
   });
-  let d = ls.get(KEY) || seed();
+  let d = ls.get(KEY) || seed(); d.admin = d.admin || {};
   const save = () => { if (!ls.set(KEY, d)) throw new Error("storage"); };
   const listeners = [];
-  const curated = () => DATA.places.map(p => ({ id: p.id, owner: null, kind: "redaktion", name: p.name, cat: p.cat, dist: p.dist, addr: p.addr, descr: p.descr, items: [],
-    info: { key: p.id, level: p.level, tip: p.tip, src: p.src }, created_at: "2026-11-01T00:00:00Z" }));
+  const curated = () => DATA.places.map(p => ({ id: p.id, owner: null, kind: "redaktion", name: p.name, cat: p.cat, dist: p.dist, addr: p.addr, descr: tx(p.descr), items: [],
+    info: { key: p.id, level: p.level, d: p.descr, tip: p.tip || null, src: p.src }, created_at: "2026-11-01T00:00:00Z" }));
   return {
     live: false,
-    async init() {},
-    uid: () => d.me.id,
+    async init() {}, uid: () => d.me.id, async isAdmin() { return true; },
+    async adminSet(id, status, star) { d.admin[id] = { status, star }; save(); },
     async signIn() {}, async signOut() {},
     async profile() { return d.me; },
     async saveProfile(p) { d.me = Object.assign(d.me, p); d.names[d.me.id] = p.name; save(); },
     async names(ids) { const o = {}; ids.forEach(i => { o[i] = i === d.me.id ? d.me.name : d.names[i] || "Tourist"; }); return o; },
     async places() {
       return d.places.concat(curated()).map(p => {
-        const rs = d.ratings.filter(r => r.place_id === p.id);
-        const st = { n: rs.length, avg: rs.length ? rs.reduce((a, r) => a + r.stars, 0) / rs.length : 0,
+        const rs = d.ratings.filter(r => r.place_id === p.id), a = d.admin[p.id] || {};
+        const st = { n: rs.length, avg: rs.length ? rs.reduce((x, r) => x + r.stars, 0) / rs.length : 0,
           kept: rs.filter(r => r.kept === true).length, broke: rs.filter(r => r.kept === false).length, views: (d.views[p.id] || []).length };
-        return Object.assign({}, p, { st });
+        return Object.assign({}, p, { status: a.status || "neu", star: !!a.star, st });
       });
     },
     async ratings(pid) { return d.ratings.filter(r => r.place_id === pid).sort((a, b) => b.created_at.localeCompare(a.created_at)); },
@@ -162,287 +165,273 @@ function DemoStore() {
       else d.places.unshift(Object.assign({ id: rid(), owner: d.me.id, created_at: new Date().toISOString() }, doc));
       save();
     },
-    async deletePlace(id) { d.places = d.places.filter(p => p.id !== id); d.ratings = d.ratings.filter(r => r.place_id !== id); save(); },
-    async rate(pid, r) {
-      d.ratings = d.ratings.filter(x => !(x.place_id === pid && x.user_id === d.me.id));
-      d.ratings.push(Object.assign({ place_id: pid, user_id: d.me.id, created_at: new Date().toISOString() }, r)); save();
-    },
+    async deletePlace(id) { d.places = d.places.filter(p => p.id !== id); d.ratings = d.ratings.filter(r => r.place_id !== id); delete d.admin[id]; save(); },
+    async rate(pid, r) { d.ratings = d.ratings.filter(x => !(x.place_id === pid && x.user_id === d.me.id)); d.ratings.push(Object.assign({ place_id: pid, user_id: d.me.id, created_at: new Date().toISOString() }, r)); save(); },
     async view(pid) { const v = d.views[pid] || (d.views[pid] = []); if (!v.includes(visitorId())) { v.push(visitorId()); save(); } },
     async messages() { return d.messages.slice(-100); },
     onMessages(cb) { listeners.push(cb); },
-    async send(body, photo) {
-      const m = { id: (d.messages.length ? d.messages[d.messages.length - 1].id : 0) + 1, user_id: d.me.id, body, created_at: new Date().toISOString() };
-      if (photo) m.photo = photo; d.messages.push(m); save(); listeners.forEach(f => f());
-    },
+    async send(body, photo) { const m = { id: (d.messages.length ? d.messages[d.messages.length - 1].id : 0) + 1, user_id: d.me.id, body, created_at: new Date().toISOString() }; if (photo) m.photo = photo; d.messages.push(m); save(); listeners.forEach(f => f()); },
     async delMessage(id) { d.messages = d.messages.filter(m => m.id !== id); save(); listeners.forEach(f => f()); },
-    async upload(blob) {
-      return await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
-    }
+    async upload(blob) { return await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); }); }
   };
 }
 
 const store = LIVE ? SupaStore() : DemoStore();
 
 /* ---------- Zustand ---------- */
-const S = { places: [], loaded: false, chat: [], chatLoaded: false, me: null, names: {}, cat: "Alle", dist: "", q: "", onlyFav: false, onlyTrust: false,
-  open: null, rate: ls.get("duerust-rate", 55), myRatings: 0, favs: new Set(ls.get("duerust-favs", [])) };
+const S = { places: [], loaded: false, chat: [], chatLoaded: false, me: null, admin: false, names: {}, cat: "all", dist: "", q: "", onlyFav: false, onlyOk: false,
+  open: null, myRating: null, rate: ls.get("duerust-rate", 55), myRatings: 0, favs: new Set(ls.get("duerust-favs", [])) };
 const signedIn = () => !!store.uid() && (!store.live || !!S.me);
 const role = () => S.me ? S.me.role : "tourist";
 function toggleFav(id) { S.favs.has(id) ? S.favs.delete(id) : S.favs.add(id); ls.set("duerust-favs", [...S.favs]); }
-
-/* ---------- Vertrauen und Anzeige ---------- */
-function trust(st, p) {
-  if (st.n < 3) return p && p.kind === "redaktion" && !st.n ? { c: "neu", t: "Noch ungeprüft", o: 1 } : { c: "neu", t: "Neu · " + st.n + " von 3 Bewertungen", o: 1 };
-  if (st.broke * 2 > st.n || st.avg < 3) return { c: "bad", t: "Vorsicht", o: 0 };
-  if (st.avg >= 4 && st.broke === 0) return { c: "good", t: "Vertrauenswürdig", o: 3 };
-  return { c: "warn", t: "Gemischt", o: 2 };
+let toastT;
+function toast(m) { const e = $("#toast"); e.textContent = m; e.style.display = "block"; clearTimeout(toastT); toastT = setTimeout(() => e.style.display = "none", 3400); }
+function errMsg(e) {
+  const m = (e && (e.message || e.error_description)) || "";
+  if (/row-level security|not allowed|permission denied/i.test(m)) return t("e_rls");
+  if (/rate limit/i.test(m)) return t("e_rate");
+  if (/quota|storage/i.test(m)) return t("e_quota");
+  return t("e_gen");
 }
-const KIND = { anbieter: "Anbieter · Preise verbindlich", tipp: "Tourist-Tipp", redaktion: "Von uns recherchiert" };
-const LEVEL_TXT = ["", "günstig", "mittel", "gehoben", "sehr teuer"];
-function levelEl(l) { l = +l; if (!(l >= 1 && l <= 4)) return null; return h("span", { class: "level", title: "Preisniveau " + LEVEL_TXT[l] }, "₺".repeat(l), h("i", null, "₺".repeat(4 - l)), h("span", { class: "meta" }, " " + LEVEL_TXT[l])); }
-const tl = n => Math.round(n).toLocaleString("de-DE") + " ₺";
-const eur = n => "≈ " + (n / S.rate).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
-const fmtAvg = a => a.toLocaleString("de-DE", { maximumFractionDigits: 1 });
-function starsEl(avg) { const f = Math.round(avg); return h("span", { class: "stars", "aria-label": fmtAvg(avg) + " von 5 Sternen" }, "★".repeat(f) + "☆".repeat(5 - f)); }
+async function copy(text) { try { await navigator.clipboard.writeText(text); toast(t("copied")); } catch (e) { toast(t("copy_fail")); } }
+function needLogin() { if (signedIn()) return false; toast(t("need_login")); location.hash = "#profil"; return true; }
+
+/* ---------- Anzeige-Bausteine ---------- */
+const catId = c => LEGACY_CAT[c] || c;
+const catLabel = c => { const x = CATS.find(k => k.id === catId(c)); return x ? tx(x.l) : str(c, 40); };
+const distLabel = d => d === "other" || d === "Anderes Viertel" ? t("other_dist") : str(d, 40);
+const num = n => Math.round(n).toLocaleString(LOCALE[LANG]);
+const tl = n => num(n) + " ₺";
+const eur = n => "≈ " + (n / S.rate).toLocaleString(LOCALE[LANG], { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+const fmtAvg = a => a.toLocaleString(LOCALE[LANG], { maximumFractionDigits: 1 });
+const starsEl = avg => { const f = Math.round(avg); return h("span", { class: "stars", "aria-label": fmtAvg(avg) + " / 5" }, "★".repeat(f) + "☆".repeat(5 - f)); };
 const items = p => Array.isArray(p.items) ? p.items.filter(i => i && typeof i.n === "string" && i.p > 0).slice(0, 30) : [];
 const info = p => (p.info && typeof p.info === "object") ? p.info : {};
-const tagEl = i => h("span", { class: "tag" }, str(i.n, 60), h("b", null, tl(i.p)));
+const pDescr = p => p.kind === "redaktion" && info(p).d ? tx(info(p).d) : str(p.descr, 600);
+const pTip = p => tx(info(p).tip);
+function levelEl(l) { l = +l; if (!(l >= 1 && l <= 4)) return null; return h("span", { class: "level" }, "₺".repeat(l), h("i", null, "₺".repeat(4 - l)), h("span", { class: "meta" }, " " + t("lv" + l))); }
+function badges(p) {
+  return [p.star ? h("span", { class: "pill star" }, "★ " + t("b_star")) : null,
+    p.status === "ok" ? h("span", { class: "pill good" }, "✓ " + t("b_ok")) : null,
+    p.status === "warn" ? h("span", { class: "pill bad" }, "! " + t("b_warn")) : null];
+}
+const ORDER = { ok: 2, neu: 1, warn: 0 };
+const sortPlaces = arr => arr.sort((a, b) => (b.star - a.star) || (ORDER[b.status] ?? 1) - (ORDER[a.status] ?? 1) || b.st.avg - a.st.avg || b.st.n - a.st.n || (b.created_at || "").localeCompare(a.created_at || ""));
 const placeUrl = id => location.origin + location.pathname + "#ort-" + id;
 const appUrl = () => location.origin + location.pathname;
-const mapsUrl = p => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([p.name, p.addr, p.dist, "Istanbul"].filter(Boolean).join(" "));
+const mapsUrl = p => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([p.name, p.addr, p.dist === "other" ? "" : p.dist, "Istanbul"].filter(Boolean).join(" "));
 function nameEl(uid) { return h("span", { "data-uid": uid }, S.names[uid] || "Tourist"); }
 async function fillNames(root) {
   const ids = [...new Set([...root.querySelectorAll("[data-uid]")].map(e => e.getAttribute("data-uid")))].filter(i => !(i in S.names));
   if (ids.length) { try { Object.assign(S.names, await store.names(ids)); } catch (e) {} }
   root.querySelectorAll("[data-uid]").forEach(e => { const n = S.names[e.getAttribute("data-uid")]; if (n) e.textContent = n; });
 }
-function needLogin() { if (signedIn()) return false; toast("Bitte zuerst anmelden."); location.hash = "#profil"; return true; }
+function placeCard(p, big) {
+  const st = p.st;
+  return h("button", { class: "card" + (big ? " starcard" : ""), type: "button", onclick: () => { location.hash = "#ort-" + p.id; } },
+    h("div", { class: "row" }, h("span", { class: "name grow", dir: "auto" }, str(p.name, 80)), S.favs.has(p.id) ? h("span", { class: "pill bad" }, "♥") : null),
+    h("div", { class: "meta" }, catLabel(p.cat) + " · " + distLabel(p.dist)),
+    big && pDescr(p) ? h("p", { dir: "auto" }, pDescr(p)) : null,
+    h("div", { class: "row" }, badges(p), st.n ? [starsEl(st.avg), h("span", { class: "meta" }, fmtAvg(st.avg) + " (" + st.n + ")")] : null, levelEl(info(p).level)));
+}
 
 /* ---------- Entdecken ---------- */
 async function loadPlaces() {
   try { S.places = await store.places(); S.loaded = true; }
-  catch (e) { S.loaded = true; put($("#placeList"), h("p", { class: "muted" }, "Orte konnten nicht geladen werden. Prüfe die Verbindung.")); return; }
-  renderPlaces(); if (S.open) renderDetail(); renderProfil();
+  catch (e) { S.loaded = true; put($("#placeList"), h("p", { class: "muted" }, t("load_err"))); return; }
+  renderPlaces(); renderStars(); if (S.open) renderDetail(); renderProfil();
   const m = /^#ort-(.+)$/.exec(location.hash); if (m && !S.open) openPlace(m[1]);
 }
-function renderChips() {
-  put($("#chips"), ...["Alle", ...CATS].map(k => h("button", { class: "chip" + (S.cat === k ? " on" : ""), type: "button", "aria-pressed": String(S.cat === k), onclick: () => { S.cat = k; renderChips(); renderPlaces(); } },
-    k === "Bars & Rooftops" ? "Bars" : k === "Shisha (Nargile)" ? "Shisha" : k)));
+function renderFilters() {
+  put($("#chips"), [{ id: "all", l: null }, ...CATS].map(k => h("button", { class: "chip" + (S.cat === k.id ? " on" : ""), type: "button", "aria-pressed": String(S.cat === k.id),
+    onclick: () => { S.cat = k.id; renderFilters(); renderPlaces(); } }, k.l ? tx(k.l) : t("all"))));
   const ds = $("#distSel");
-  if (!ds.options.length) { ds.append(h("option", { value: "" }, "Alle Viertel"), ...DISTS.map(d => h("option", { value: d }, d))); ds.addEventListener("change", () => { S.dist = ds.value; renderPlaces(); }); }
+  put(ds, h("option", { value: "" }, t("all_dist")), DISTS.map(d => h("option", { value: d }, distLabel(d)))); ds.value = S.dist;
+  $("#addBtn").textContent = role() === "anbieter" ? t("add_shop") : t("add_place");
 }
 function renderCatHint() {
   const box = $("#catHint");
-  if (!NIGHT_CATS.includes(S.cat)) { put(box, ); return; }
-  const bar = S.cat === "Bars & Rooftops";
-  put(box, h("div", { class: "hint" },
-    h("h3", null, bar ? "Bevor du bestellst" : "Shisha in Istanbul"),
-    bar ? [h("p", null, "Fair in einer normalen Bar: Bier (Efes, 0,5 l) bis etwa 250 ₺, Cocktail 250–400 ₺. Rooftops und Hotelbars kosten deutlich mehr."),
-           h("p", null, "Lädt dich ein Fremder auf der Straße in „seine“ Bar ein: ablehnen. Die Rechnung zahlst am Ende du.")]
-        : [h("p", null, "In Sultanahmet-Cafés kostet eine Shisha um 400 ₺, in traditionellen Cafés deutlich weniger. Immer vorher nach dem Preis fragen."),
-           h("p", null, "In Cafés darf Shisha nur draußen geraucht werden. Rauchen in Innenräumen kostet 2026 für Einzelpersonen 1.764 ₺ Bußgeld.")],
-    h("a", { href: "#check" }, "Preis prüfen")));
+  if (S.cat !== "bars" && S.cat !== "shisha") { put(box); return; }
+  const b = S.cat === "bars" ? "bar" : "shi";
+  put(box, h("div", { class: "hint" }, h("h3", null, t("h_" + b + "_t")), h("p", null, t("h_" + b + "1")), h("p", null, t("h_" + b + "2")), h("a", { href: "#check" }, t("h_link"))));
 }
 function renderPlaces() {
   renderCatHint();
-  if (!S.loaded) return;
-  const box = $("#placeList"), q = S.q.trim().toLowerCase();
-  let arr = S.places.filter(p => (S.cat === "Alle" || p.cat === S.cat) && (!S.dist || p.dist === S.dist) && (!S.onlyFav || S.favs.has(p.id)) &&
-    (!q || [p.name, p.dist, p.cat, p.descr, ...items(p).map(i => i.n)].join(" ").toLowerCase().includes(q)));
-  arr.forEach(p => p.tr = trust(p.st, p));
-  if (S.onlyTrust) arr = arr.filter(p => p.tr.c === "good");
-  arr.sort((a, b) => b.tr.o - a.tr.o || b.st.avg - a.st.avg || b.st.n - a.st.n || (a.kind === "redaktion") - (b.kind === "redaktion") || (b.created_at || "").localeCompare(a.created_at || ""));
+  const box = $("#placeList");
+  if (!S.loaded) { put(box, h("p", { class: "muted" }, t("loading"))); return; }
+  const q = S.q.trim().toLowerCase();
+  let arr = S.places.filter(p => (S.cat === "all" || catId(p.cat) === S.cat) && (!S.dist || p.dist === S.dist) && (!S.onlyFav || S.favs.has(p.id)) && (!S.onlyOk || p.status === "ok") &&
+    (!q || [p.name, p.dist, catLabel(p.cat), pDescr(p), ...items(p).map(i => i.n)].join(" ").toLowerCase().includes(q)));
+  sortPlaces(arr);
   if (!arr.length) {
     const any = S.places.length;
-    put(box, h("div", { class: "card" }, h("h3", null, S.onlyFav ? "Noch nichts gemerkt" : any ? "Kein Treffer" : "Noch keine Orte"),
-      h("p", { class: "muted" }, S.onlyFav ? "Tippe bei einem Ort auf „Merken“, dann erscheint er hier." :
-        S.onlyTrust ? "Noch kein Ort hier hat genug gute Bewertungen. Schalte „Nur geprüfte“ aus." :
-        any ? "Ändere Suche, Kategorie oder Viertel." : "Sei die erste Person: Empfiehl einen Ort, an dem du fair behandelt wurdest."),
-      any ? h("button", { class: "btn sm", type: "button", style: "align-self:flex-start", onclick: () => openForm() }, "Ort empfehlen") : null));
+    put(box, h("div", { class: "card" }, h("h3", null, S.onlyFav ? t("e_fav_t") : any ? t("e_none_t") : t("e_zero_t")),
+      h("p", { class: "muted" }, S.onlyFav ? t("e_fav") : S.onlyOk ? t("e_ok") : any ? t("e_none") : t("e_zero")),
+      h("button", { class: "btn sm", type: "button", style: "align-self:flex-start", onclick: () => openForm() }, t("recommend"))));
     return;
   }
-  put(box, ...arr.map(p => {
-    const it = items(p), st = p.st, inf = info(p);
-    return h("button", { class: "card", type: "button", onclick: () => { location.hash = "#ort-" + p.id; } },
-      h("div", { class: "row" }, h("span", { class: "name grow" }, str(p.name, 80)), S.favs.has(p.id) ? h("span", { class: "pill bad", "aria-label": "Gemerkt" }, "♥") : null, h("span", { class: "pill " + p.tr.c }, p.tr.t)),
-      h("div", { class: "meta" }, str(p.cat, 40) + " · " + str(p.dist, 40)),
-      h("div", { class: "row" },
-        st.n ? [starsEl(st.avg), h("span", { class: "meta" }, fmtAvg(st.avg) + " (" + st.n + ")")] : null,
-        levelEl(inf.level),
-        h("span", { class: "meta" }, (st.n || inf.level ? "· " : "") + st.views + " Aufrufe"),
-        h("span", { class: "pill kind" }, KIND[p.kind] || KIND.tipp)),
-      it.length ? h("div", { class: "tags" }, it.slice(0, 3).map(tagEl), it.length > 3 ? h("span", { class: "meta" }, "+" + (it.length - 3) + " weitere") : null) : null);
-  }));
+  put(box, arr.map(p => placeCard(p, false)));
+}
+
+/* ---------- Stars ---------- */
+function renderStars() {
+  const v = $("#v-stars"), arr = sortPlaces(S.places.filter(p => p.star));
+  put(v, h("h2", null, "★ " + t("st_t")), h("p", { class: "muted" }, t("st_sub")),
+    !S.loaded ? h("p", { class: "muted" }, t("loading")) :
+    arr.length ? arr.map(p => placeCard(p, true)) : h("div", { class: "card" }, h("p", { class: "muted" }, t("st_empty")),
+      S.admin ? h("p", { class: "meta" }, t("demo_admin")) : null));
 }
 
 /* ---------- Detail ---------- */
 function closeSheet() {
-  $("#sheet").classList.remove("on"); put($("#sheetBox"), );
-  const wasPlace = S.open; S.open = null;
-  if (wasPlace && /^#ort-/.test(location.hash)) history.replaceState(null, "", "#orte");
+  $("#sheet").classList.remove("on"); put($("#sheetBox"));
+  const was = S.open; S.open = null;
+  if (was && /^#ort-/.test(location.hash)) history.replaceState(null, "", "#orte");
 }
-function showSheet(...kids) { put($("#sheetBox"), ...kids); $("#sheet").classList.add("on"); $("#sheetBox").scrollTop = 0; }
+function showSheet(...kids) { put($("#sheetBox"), kids); $("#sheet").classList.add("on"); $("#sheetBox").scrollTop = 0; }
 const seen = new Set();
 function openPlace(id) {
   const p = S.places.find(x => x.id === id);
-  if (!p) { if (S.loaded) toast("Diesen Ort gibt es nicht mehr."); return; }
+  if (!p) { if (S.loaded) toast(t("gone")); return; }
   S.open = id; S.myRating = null;
   if (!seen.has(id)) { seen.add(id); store.view(id).then(loadPlacesQuiet); }
-  showSheet(h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { class: "btn sm", type: "button", onclick: closeSheet }, "Schließen")),
+  showSheet(h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { class: "btn sm", type: "button", onclick: closeSheet }, t("close"))),
     h("div", { id: "dyn", style: "display:flex;flex-direction:column;gap:12px" }), h("div", { id: "rateBox" }));
-  renderDetail(); renderRateBox();
+  renderDetail();
 }
 let quietT; function loadPlacesQuiet() { clearTimeout(quietT); quietT = setTimeout(loadPlaces, 400); }
 async function renderDetail() {
-  const id = S.open, dyn = $("#dyn"); if (!id || !dyn) return;
+  const id = S.open; if (!id || !$("#dyn")) return;
   const p = S.places.find(x => x.id === id); if (!p) { closeSheet(); return; }
-  const st = p.st, tr = trust(st, p), it = items(p), vendor = p.kind === "anbieter", cur = p.kind === "redaktion", mine = !!p.owner && p.owner === store.uid(), inf = info(p);
+  const st = p.st, it = items(p), vendor = p.kind === "anbieter", cur = p.kind === "redaktion", mine = !!p.owner && p.owner === store.uid(), inf = info(p);
   let rs = []; try { rs = await store.ratings(id); } catch (e) {}
   if (S.open !== id || !$("#dyn")) return;
   const fav = S.favs.has(id);
-  put($("#dyn"), 
-    h("div", null, h("h2", null, str(p.name, 80)), h("div", { class: "meta" }, str(p.cat, 40) + " · " + str(p.dist, 40) + (p.addr ? " · " + str(p.addr, 160) : ""))),
-    h("div", { class: "row" }, h("span", { class: "pill " + tr.c }, tr.t), h("span", { class: "pill kind" }, KIND[p.kind] || KIND.tipp), levelEl(inf.level), h("span", { class: "meta" }, st.views + " Aufrufe")),
-    h("div", { class: "row" }, st.n ? [starsEl(st.avg), h("span", { class: "meta" }, fmtAvg(st.avg) + " aus " + st.n + " Bewertungen")] : h("span", { class: "meta" }, "Noch keine Bewertung von Touristen"),
-      vendor && (st.kept + st.broke) ? h("span", { class: "meta" }, "· Preis eingehalten: " + st.kept + " von " + (st.kept + st.broke)) : null),
-    p.descr ? h("p", null, str(p.descr, 600)) : null,
-    inf.tip ? h("div", { class: "hint" }, h("h3", null, "Tipp"), h("p", null, str(inf.tip, 400))) : null,
-    cur ? h("p", { class: "muted" }, "Diesen Ort haben wir aus Reiseführern und Bewertungsseiten 2026 zusammengestellt. Ob die Preise fair sind, zeigen erst eure Bewertungen. ",
-      okUrl(inf.src) ? h("a", { href: inf.src, target: "_blank", rel: "noopener" }, "Quelle") : null) : null,
-    !cur ? h("div", { class: "card" }, h("h3", null, vendor ? "Verbindliche Preise" : "Das haben Touristen hier bezahlt"),
-      it.length ? h("div", { class: "plist" }, it.map(i => h("div", { class: "pr" }, h("span", { class: "l" }, str(i.n, 60)), h("span", { class: "v" }, tl(i.p), h("small", null, eur(i.p))))))
-        : h("p", { class: "muted" }, "Noch keine Preise eingetragen."),
-      vendor ? h("p", { class: "muted" }, "Der Anbieter hat zugesagt, dass diese Preise für jeden Touristen gelten. Verlangt er mehr: Bewertung „Mehr verlangt“ abgeben.") : null) : null,
+  put($("#dyn"),
+    h("div", null, h("h2", { dir: "auto" }, str(p.name, 80)), h("div", { class: "meta" }, catLabel(p.cat) + " · " + distLabel(p.dist) + (p.addr ? " · " + str(p.addr, 160) : ""))),
+    h("div", { class: "row" }, badges(p), h("span", { class: "pill kind" }, t("k_" + (p.kind || "tipp"))), levelEl(inf.level), h("span", { class: "meta" }, t("views", { n: num(st.views) }))),
+    h("div", { class: "row" }, st.n ? [starsEl(st.avg), h("span", { class: "meta" }, t("avg_of", { a: fmtAvg(st.avg), n: num(st.n) }))] : h("span", { class: "meta" }, t("no_rating")),
+      vendor && (st.kept + st.broke) ? h("span", { class: "meta" }, "· " + t("kept_of", { k: num(st.kept), n: num(st.kept + st.broke) })) : null),
+    pDescr(p) ? h("p", { dir: "auto" }, pDescr(p)) : null,
+    pTip(p) ? h("div", { class: "hint" }, h("h3", null, t("tip")), h("p", null, pTip(p))) : null,
+    cur ? h("p", { class: "muted" }, t("cur_note") + " ", okUrl(inf.src) ? h("a", { href: inf.src, target: "_blank", rel: "noopener" }, t("source")) : null) : null,
+    !cur ? h("div", { class: "card" }, h("h3", null, vendor ? t("p_vendor") : t("p_tipp")),
+      it.length ? h("div", { class: "plist" }, it.map(i => h("div", { class: "pr" }, h("span", { class: "l", dir: "auto" }, str(i.n, 60)), h("span", { class: "v" }, tl(i.p), h("small", null, eur(i.p)))))) : h("p", { class: "muted" }, t("p_none")),
+      vendor ? h("p", { class: "muted" }, t("vendor_note")) : null) : null,
     h("div", { class: "row" },
-      h("button", { class: "fav", type: "button", "aria-pressed": String(fav), onclick: () => { toggleFav(id); renderDetail(); renderPlaces(); toast(S.favs.has(id) ? "Gemerkt." : "Nicht mehr gemerkt."); } }, fav ? "♥ Gemerkt" : "♡ Merken"),
-      h("button", { class: "btn sm pri", type: "button", onclick: () => shareCard(p) }, "Als Bild teilen"),
-      h("button", { class: "btn sm", type: "button", onclick: () => copyText(p) }, "Link kopieren"),
-      h("a", { class: "btn sm", href: mapsUrl(p), target: "_blank", rel: "noopener" }, "Karte"),
-      mine ? h("button", { class: "btn sm", type: "button", onclick: () => openForm(id) }, "Bearbeiten") : null,
-      mine ? h("button", { class: "btn sm danger", type: "button", onclick: async e => {
-        const b = e.currentTarget;
-        if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Wirklich löschen?"; return; }
-        try { await store.deletePlace(id); closeSheet(); toast("Eintrag gelöscht."); loadPlaces(); } catch (er) { toast(errMsg(er)); }
-      } }, "Löschen") : null),
-    h("div", { style: "display:flex;flex-direction:column;gap:10px" }, h("h3", null, "Erfahrungen"),
+      h("button", { class: "fav", type: "button", "aria-pressed": String(fav), onclick: () => { toggleFav(id); renderDetail(); renderPlaces(); toast(S.favs.has(id) ? t("t_fav_on") : t("t_fav_off")); } }, fav ? t("fav_on") : t("fav_add")),
+      h("button", { class: "btn sm pri", type: "button", onclick: () => shareCard(p) }, t("share_img")),
+      h("button", { class: "btn sm", type: "button", onclick: () => copyText(p) }, t("copy_link")),
+      h("a", { class: "btn sm", href: mapsUrl(p), target: "_blank", rel: "noopener" }, t("map")),
+      mine ? h("button", { class: "btn sm", type: "button", onclick: () => openForm(id) }, t("edit")) : null,
+      mine || (S.admin && !cur) ? h("button", { class: "btn sm danger", type: "button", onclick: async e => {
+        const b = e.currentTarget; if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = t("del_sure"); return; }
+        try { await store.deletePlace(id); closeSheet(); toast(t("deleted")); loadPlaces(); } catch (er) { toast(errMsg(er)); }
+      } }, t("del")) : null),
+    S.admin ? adminBox(p) : null,
+    h("div", { style: "display:flex;flex-direction:column;gap:10px" }, h("h3", null, t("exp")),
       rs.length ? rs.map(r => h("div", { class: "rev" },
         h("div", { class: "row" }, starsEl(r.stars), h("span", { class: "meta" }, nameEl(r.user_id)),
-          r.kept === true ? h("span", { class: "pill good" }, "Preis eingehalten") : r.kept === false ? h("span", { class: "pill bad" }, "Mehr verlangt") : null),
-        r.body ? h("p", null, str(r.body, 600)) : null,
-        okPhoto(r.photo) ? h("img", { src: r.photo, alt: "Foto zur Bewertung", loading: "lazy" }) : null))
-        : h("p", { class: "muted" }, "Noch keine Erfahrungen. Warst du hier? Schreib, was du bezahlt hast.")));
+          r.kept === true ? h("span", { class: "pill good" }, t("kept")) : r.kept === false ? h("span", { class: "pill bad" }, t("broke")) : null),
+        r.body ? h("p", { dir: "auto" }, str(r.body, 600)) : null,
+        okPhoto(r.photo) ? h("img", { src: r.photo, alt: "", loading: "lazy" }) : null)) : h("p", { class: "muted" }, t("no_exp"))));
   fillNames($("#dyn"));
   S.myRating = rs.find(r => r.user_id === store.uid()) || null;
-  renderRateBox();
+  renderRateBox(true);
 }
-function renderRateBox() {
+function adminBox(p) {
+  let status = p.status || "neu", star = !!p.star;
+  const seg = h("div", { class: "seg" });
+  const draw = () => put(seg, ["neu", "ok", "warn"].map(s => h("button", { type: "button", class: status === s ? "on" : "", onclick: () => { status = s; draw(); } }, t("adm_" + s))));
+  draw();
+  const cb = h("input", { type: "checkbox", id: "admStar" }); cb.checked = star; cb.addEventListener("change", () => { star = cb.checked; });
+  return h("div", { class: "card admin" }, h("h3", null, t("adm_t")), h("p", { class: "meta" }, t("adm_status")), seg,
+    h("label", { class: "tglrow", for: "admStar" }, cb, "★ " + t("adm_star")),
+    h("button", { class: "btn sm pri", type: "button", style: "align-self:flex-start", onclick: async () => {
+      try { await store.adminSet(p.id, status, star); toast(t("adm_saved")); loadPlaces(); } catch (e) { toast(errMsg(e)); } } }, t("save")));
+}
+function renderRateBox(force) {
   const box = $("#rateBox"), id = S.open; if (!box || !id) return;
   const p = S.places.find(x => x.id === id); if (!p) return;
-  if (p.owner && p.owner === store.uid()) { put(box, h("p", { class: "muted" }, "Das ist dein Eintrag. Eigene Einträge kannst du nicht bewerten.")); return; }
-  if (!signedIn()) { put(box, h("div", { class: "card" }, h("h3", null, "Warst du hier?"), h("p", { class: "muted" }, "Melde dich an, um Sterne zu vergeben."), h("a", { class: "btn pri", href: "#profil", style: "align-self:flex-start" }, "Anmelden"))); return; }
-  if (box.dataset.for === id && box.children.length && box.dataset.mine === String(!!S.myRating)) return;
-  box.dataset.for = id; box.dataset.mine = String(!!S.myRating);
+  if (p.owner && p.owner === store.uid()) { put(box, h("p", { class: "muted" }, t("own"))); return; }
+  if (!signedIn()) { put(box, h("div", { class: "card" }, h("h3", null, t("was_here")), h("p", { class: "muted" }, t("login_rate")), h("a", { class: "btn pri", href: "#profil", style: "align-self:flex-start" }, t("login")))); return; }
+  if (!force && box.dataset.for === id && box.children.length) return;
+  box.dataset.for = id;
   const mine = S.myRating || {};
   let s = mine.stars || 0, k = mine.kept, ph = okPhoto(mine.photo) ? mine.photo : null;
-  const pick = h("div", { class: "starpick", role: "group", "aria-label": "Sterne" });
-  const drawStars = () => put(pick, ...[1, 2, 3, 4, 5].map(i => h("button", { type: "button", class: i <= s ? "on" : "", "aria-label": i + " Sterne", onclick: () => { s = i; drawStars(); } }, "★")));
+  const pick = h("div", { class: "starpick", role: "group" });
+  const drawStars = () => put(pick, [1, 2, 3, 4, 5].map(i => h("button", { type: "button", class: i <= s ? "on" : "", "aria-label": i + " / 5", onclick: () => { s = i; drawStars(); } }, "★")));
   drawStars();
   const seg = h("div", { class: "seg" });
-  const drawSeg = () => put(seg, 
-    h("button", { type: "button", class: k === true ? "on" : "", onclick: () => { k = true; drawSeg(); } }, "Preis eingehalten"),
-    h("button", { type: "button", class: k === false ? "on" : "", onclick: () => { k = false; drawSeg(); } }, "Mehr verlangt"));
+  const drawSeg = () => put(seg, h("button", { type: "button", class: k === true ? "on" : "", onclick: () => { k = true; drawSeg(); } }, t("kept")),
+    h("button", { type: "button", class: k === false ? "on" : "", onclick: () => { k = false; drawSeg(); } }, t("broke")));
   drawSeg();
-  const txt = h("textarea", { id: "rateText", maxlength: "600", placeholder: "Was hast du bestellt oder gekauft, was hast du bezahlt?" }); txt.value = mine.body || "";
-  const phState = h("span", { class: "meta" }, ph ? "Foto angehängt" : "");
+  const txt = h("textarea", { id: "rateText", maxlength: "600", placeholder: t("r_ph") }); txt.value = mine.body || "";
+  const phState = h("span", { class: "meta" }, ph ? t("ph_ok") : "");
   const file = h("input", { type: "file", id: "ratePhoto", accept: "image/*", class: "hide", onchange: async e => {
-    const f = e.target.files[0]; if (!f) return; phState.textContent = "Lade Foto hoch …";
-    const r = await upload(f); ph = r || ph; phState.textContent = ph ? "Foto angehängt" : ""; } });
-  const btn = h("button", { class: "btn pri", type: "submit" }, "Bewertung speichern");
+    const f = e.target.files[0]; if (!f) return; phState.textContent = t("ph_load"); const r = await upload(f); ph = r || ph; phState.textContent = ph ? t("ph_ok") : ""; } });
+  const btn = h("button", { class: "btn pri", type: "submit" }, t("r_save"));
   put(box, h("form", { class: "card", onsubmit: async e => {
-      e.preventDefault(); if (!s) { toast("Bitte Sterne wählen."); return; }
+      e.preventDefault(); if (!s) { toast(t("r_pick")); return; }
       const r = { stars: s, body: txt.value.trim().slice(0, 600), kept: p.kind === "anbieter" && typeof k === "boolean" ? k : null, photo: ph || null };
       btn.disabled = true;
-      try { await store.rate(id, r); toast("Danke. Deine Bewertung ist online."); S.myRating = Object.assign({}, r); box.dataset.mine = "true"; S.myRatings = await store.myRatingsCount(); loadPlaces(); }
-      catch (er) { toast(errMsg(er)); } finally { btn.disabled = false; }
+      try { await store.rate(id, r); toast(t("r_thx")); S.myRating = r; S.myRatings = await store.myRatingsCount(); loadPlaces(); } catch (er) { toast(errMsg(er)); } finally { btn.disabled = false; }
     } },
-    h("h3", null, mine.stars ? "Deine Bewertung ändern" : "Deine Erfahrung"), pick,
-    p.kind === "anbieter" ? seg : null, txt,
-    h("div", { class: "row" }, h("label", { class: "btn sm", style: "flex-direction:row;color:var(--ink)" }, "Foto anhängen", file), phState,
-      h("span", { class: "grow" }), btn)));
+    h("h3", null, mine.stars ? t("r_edit") : t("r_new")), pick, p.kind === "anbieter" ? seg : null, txt,
+    h("div", { class: "row" }, h("label", { class: "btn sm", style: "flex-direction:row;color:var(--ink)" }, t("ph_add"), file), phState, h("span", { class: "grow" }), btn)));
 }
 
 /* ---------- Teilen ---------- */
 function copyText(p) {
-  const st = p.st, it = items(p);
-  copy("Tipp aus Istanbul: " + p.name + " (" + p.dist + ")" + (st.n ? " · " + fmtAvg(st.avg) + " von 5 Sternen aus " + st.n + " Bewertungen" : "") +
-    (it.length ? "\nPreise: " + it.slice(0, 5).map(i => i.n + " " + tl(i.p)).join(", ") : "") + "\n" + placeUrl(p.id), "Kopiert. Jetzt in WhatsApp oder Instagram einfügen.");
+  const st = p.st;
+  copy(p.name + " (" + distLabel(p.dist) + ")" + (st.n ? " · " + fmtAvg(st.avg) + "/5" : "") + (p.status === "ok" ? " · " + t("img_ok") : "") + "\n" + placeUrl(p.id));
 }
-function roundRect(c, x, y, w, hh, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + hh, r); c.arcTo(x + w, y + hh, x, y + hh, r); c.arcTo(x, y + hh, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 function wrap(c, text, x, y, maxW, lh, maxLines) {
   const words = text.split(/\s+/); let line = "", lines = 0;
   for (let i = 0; i < words.length; i++) {
     const test = line ? line + " " + words[i] : words[i];
-    if (c.measureText(test).width > maxW && line) {
-      lines++; if (lines === maxLines) { c.fillText(line + " …", x, y); return y + lh; }
-      c.fillText(line, x, y); y += lh; line = words[i];
-    } else line = test;
+    if (c.measureText(test).width > maxW && line) { lines++; if (lines === maxLines) { c.fillText(line + " …", x, y); return y + lh; } c.fillText(line, x, y); y += lh; line = words[i]; }
+    else line = test;
   }
   if (line) { c.fillText(line, x, y); y += lh; } return y;
 }
+function roundRect(c, x, y, w, hh, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + hh, r); c.arcTo(x + w, y + hh, x, y + hh, r); c.arcTo(x, y + hh, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 async function shareCard(p) {
   try { await document.fonts.ready; } catch (e) {}
   const W = 1080, H = 1350, cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-  const c = cv.getContext("2d"), st = p.st, tr = trust(st, p), it = items(p).slice(0, 4), inf = info(p);
+  const c = cv.getContext("2d"), st = p.st, rtl = document.documentElement.dir === "rtl";
   const D = '"Bricolage Grotesque", "Trebuchet MS", sans-serif', B = '"Instrument Sans", system-ui, sans-serif';
+  c.direction = rtl ? "rtl" : "ltr"; c.textAlign = rtl ? "right" : "left"; const X = rtl ? W - 80 : 80;
   c.fillStyle = "#0d2536"; c.fillRect(0, 0, W, H);
-  c.fillStyle = "#1a4fb4"; c.beginPath(); c.arc(W + 60, -40, 420, 0, Math.PI * 2); c.fill();
-  c.fillStyle = "#ffffff"; c.font = "800 64px " + D; c.fillText("dürüst", 80, 140);
-  c.fillStyle = "#45c6cd"; c.fillText(".", 80 + c.measureText("dürüst").width, 140);
-  c.fillStyle = "#8eaaba"; c.font = "500 34px " + B; c.fillText("Faire Preise in Istanbul", 80, 192);
-  c.fillStyle = "#ffe27a"; c.font = "600 40px " + B; c.fillText(st.n ? "Hier wurden wir fair behandelt:" : "Unser Tipp in Istanbul:", 80, 330);
+  c.fillStyle = "#1a4fb4"; c.beginPath(); c.arc(rtl ? -60 : W + 60, -40, 420, 0, Math.PI * 2); c.fill();
+  c.direction = "ltr"; c.textAlign = rtl ? "right" : "left";
+  c.fillStyle = "#ffffff"; c.font = "800 64px " + D; c.fillText("dürüst.", X, 140);
+  c.direction = rtl ? "rtl" : "ltr";
+  c.fillStyle = "#8eaaba"; c.font = "500 34px " + B; c.fillText(t("img_sub"), X, 192);
+  c.fillStyle = "#ffe27a"; c.font = "600 40px " + B; c.fillText(p.star ? t("img_star") : t("img_tip"), X, 330);
   c.fillStyle = "#ffffff"; c.font = "800 84px " + D;
-  let y = wrap(c, p.name.replace(/^Beispiel:\s*/, ""), 80, 430, W - 160, 92, 3);
-  c.fillStyle = "#8eaaba"; c.font = "500 36px " + B; c.fillText(p.cat + " · " + p.dist, 80, y + 6); y += 80;
-  if (st.n) {
-    c.fillStyle = "#f0b955"; c.font = "700 56px " + B; const f = Math.round(st.avg);
-    c.fillText("★".repeat(f) + "☆".repeat(5 - f), 80, y + 20);
-    c.fillStyle = "#e4eef4"; c.font = "600 36px " + B; c.fillText(fmtAvg(st.avg) + " von 5 · " + st.n + " Bewertungen", 420, y + 12);
-    y += 90;
-  }
-  if (tr.c === "good") { c.fillStyle = "#62d6a0"; roundRect(c, 80, y - 10, 420, 64, 32); c.fill(); c.fillStyle = "#06221a"; c.font = "700 32px " + B; c.fillText("Vertrauenswürdig", 112, y + 33); y += 100; }
-  if (!it.length && inf.tip) { c.fillStyle = "#e4eef4"; c.font = "500 38px " + B; y = wrap(c, inf.tip, 80, y + 10, W - 160, 52, 4) + 20; }
-  for (const i of it) {
-    const label = i.n.slice(0, 28), price = tl(i.p);
-    c.font = "600 34px " + B; const lw = c.measureText(label).width; c.font = "800 40px " + D; const pw = c.measureText(price).width;
-    const w = Math.min(W - 160, 70 + lw + 28 + pw);
-    c.fillStyle = "#ffe27a"; c.beginPath(); c.moveTo(80 + 34, y); c.lineTo(80 + w, y); c.lineTo(80 + w, y + 74); c.lineTo(80 + 34, y + 74); c.lineTo(80, y + 37); c.closePath(); c.fill();
-    c.fillStyle = "#0d2536"; c.beginPath(); c.arc(80 + 30, y + 37, 8, 0, Math.PI * 2); c.fill();
-    c.fillStyle = "#33270a"; c.font = "600 34px " + B; c.fillText(label, 80 + 56, y + 49);
-    c.font = "800 40px " + D; c.fillText(price, 80 + w - 24 - pw, y + 51);
-    y += 96; if (y > H - 260) break;
-  }
-  c.fillStyle = "#8eaaba"; c.font = "500 30px " + B;
-  c.fillText(p.kind === "anbieter" ? "Preise vom Anbieter verbindlich zugesagt" : p.kind === "redaktion" ? "Preise prüfen? Taxi-Rechner & Preis-Check in der App" : "Preise, die Touristen bezahlt haben", 80, H - 170);
-  c.fillStyle = "#ffffff"; c.font = "600 34px " + B; c.fillText(location.host + location.pathname.replace(/\/$/, ""), 80, H - 100);
+  let y = wrap(c, p.name.replace(/^Beispiel:\s*/, ""), X, 430, W - 160, 92, 3);
+  c.fillStyle = "#8eaaba"; c.font = "500 36px " + B; c.fillText(catLabel(p.cat) + " · " + distLabel(p.dist), X, y + 6); y += 90;
+  if (p.status === "ok") { const w = 460; c.fillStyle = "#62d6a0"; roundRect(c, rtl ? W - 80 - w : 80, y - 10, w, 64, 32); c.fill(); c.fillStyle = "#06221a"; c.font = "700 32px " + B; c.fillText("✓ " + t("img_ok"), rtl ? W - 112 : 112, y + 33); y += 100; }
+  if (st.n) { c.fillStyle = "#f0b955"; c.font = "700 56px " + B; c.fillText("★".repeat(Math.round(st.avg)) + "☆".repeat(5 - Math.round(st.avg)), X, y + 20);
+    c.fillStyle = "#e4eef4"; c.font = "600 34px " + B; c.fillText(t("img_avg", { a: fmtAvg(st.avg), n: num(st.n) }), X, y + 80); y += 140; }
+  const d = pTip(p) || pDescr(p); if (d) { c.fillStyle = "#e4eef4"; c.font = "500 38px " + B; wrap(c, d, X, y + 10, W - 160, 52, 4); }
+  c.fillStyle = "#8eaaba"; c.font = "500 30px " + B; c.fillText(t("img_foot"), X, H - 170);
+  c.direction = "ltr"; c.fillStyle = "#ffffff"; c.font = "600 34px " + B; c.fillText(location.host + location.pathname.replace(/\/$/, ""), X, H - 100);
   const blob = await new Promise(r => cv.toBlob(r, "image/png"));
-  if (!blob) { toast("Bild konnte nicht erstellt werden."); return; }
+  if (!blob) { toast(t("e_gen")); return; }
   const file = new File([blob], "duerust-" + (p.name.replace(/[^\wäöüß-]+/gi, "-").slice(0, 40) || "tipp") + ".png", { type: "image/png" });
-  try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file], text: "Tipp aus Istanbul: " + p.name + " " + placeUrl(p.id) });
-      return;
-    }
-  } catch (e) { if (e && e.name === "AbortError") return; }
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text: p.name + " " + placeUrl(p.id) }); return; } }
+  catch (e) { if (e && e.name === "AbortError") return; }
   const url = URL.createObjectURL(blob);
-  showSheet(h("div", { class: "row" }, h("h2", { class: "grow" }, "Bild zum Teilen"), h("button", { class: "btn sm", type: "button", onclick: closeSheet }, "Schließen")),
-    h("img", { src: url, alt: "Empfehlungsbild für " + p.name, style: "width:100%;border-radius:12px" }),
-    h("a", { class: "btn pri", href: url, download: file.name, style: "align-self:flex-start" }, "Bild speichern"),
-    h("p", { class: "muted" }, "Auf dem Handy: Bild lange antippen und teilen."));
+  showSheet(h("div", { class: "row" }, h("h2", { class: "grow" }, t("sh_t")), h("button", { class: "btn sm", type: "button", onclick: closeSheet }, t("close"))),
+    h("img", { src: url, alt: p.name, style: "width:100%;border-radius:12px" }),
+    h("a", { class: "btn pri", href: url, download: file.name, style: "align-self:flex-start" }, t("sh_save")), h("p", { class: "muted" }, t("sh_hint")));
 }
 async function shareApp() {
-  const text = "Fahrt ihr nach Istanbul? Mit dieser App seht ihr faire Preise, Taxi-Rechner und Orte, an denen Touristen nicht abgezockt wurden: " + appUrl();
-  try { if (navigator.share) { await navigator.share({ title: "Dürüst Istanbul", text, url: appUrl() }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
-  copy(text, "Text kopiert. Jetzt in WhatsApp einfügen.");
+  const text = t("app_text") + " " + appUrl();
+  try { if (navigator.share) { await navigator.share({ title: "dürüst Istanbul", text, url: appUrl() }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+  copy(text);
 }
 
 /* ---------- Ort / Geschäft anlegen ---------- */
@@ -450,40 +439,38 @@ function openForm(editId) {
   if (needLogin()) return;
   const ex = editId ? S.places.find(x => x.id === editId) : null;
   const vendor = ex ? ex.kind === "anbieter" : role() === "anbieter";
-  const sel = (id, opts, val) => { const s = h("select", { id }, opts.map(o => h("option", { value: o }, o))); if (val && opts.includes(val)) s.value = val; return s; };
+  const cat = h("select", { id: "fCat" }, CATS.map(c => h("option", { value: c.id }, tx(c.l)))); cat.value = ex ? catId(ex.cat) : (S.cat !== "all" ? S.cat : "food");
+  const dist = h("select", { id: "fDist" }, DISTS.map(d => h("option", { value: d }, distLabel(d)))); dist.value = ex ? ex.dist : (S.dist || DISTS[0]);
   const name = h("input", { type: "text", id: "fName", maxlength: "80", value: ex ? str(ex.name, 80) : "" });
-  const cat = sel("fCat", CATS, ex ? ex.cat : (S.cat !== "Alle" ? S.cat : null)), dist = sel("fDist", DISTS, ex ? ex.dist : S.dist);
-  const addr = h("input", { type: "text", id: "fAddr", maxlength: "160", placeholder: "z. B. Stand 42, gegenüber vom Brunnen", value: ex ? str(ex.addr, 160) : "" });
+  const addr = h("input", { type: "text", id: "fAddr", maxlength: "160", placeholder: t("f_addr_ph"), value: ex ? str(ex.addr, 160) : "" });
   const desc = h("textarea", { id: "fDesc", maxlength: "600" }); desc.value = ex ? str(ex.descr, 600) : "";
   const rows = h("div", { style: "display:flex;flex-direction:column;gap:6px" });
   let rc = 0;
-  const addRow = (n, p) => { rc++; const row = h("div", { class: "itemrow" },
-    h("input", { type: "text", id: "fItN" + rc, maxlength: "60", placeholder: "z. B. Çay, Shisha, Bier", "aria-label": "Produkt", value: n || "" }),
-    h("input", { type: "number", id: "fItP" + rc, min: "1", step: "1", inputmode: "numeric", placeholder: "₺", "aria-label": "Preis in Lira", value: p || "" }),
-    h("button", { type: "button", class: "btn sm", "aria-label": "Zeile entfernen", onclick: () => row.remove() }, "×")); rows.append(row); };
+  const addRow = (n, pr) => { rc++; const row = h("div", { class: "itemrow" },
+    h("input", { type: "text", id: "fItN" + rc, maxlength: "60", placeholder: t("f_item_ph"), "aria-label": t("f_item_ph"), value: n || "" }),
+    h("input", { type: "number", id: "fItP" + rc, min: "1", step: "1", inputmode: "numeric", placeholder: "₺", "aria-label": "₺", value: pr || "" }),
+    h("button", { type: "button", class: "btn sm", "aria-label": "×", onclick: () => row.remove() }, "×")); rows.append(row); };
   (ex ? items(ex) : []).forEach(i => addRow(i.n, i.p)); if (!rows.children.length) { addRow(); addRow(); }
   const agree = h("input", { type: "checkbox", id: "fAgree" }); if (ex) agree.checked = true;
-  const btn = h("button", { class: "btn pri", type: "submit" }, ex ? "Speichern" : "Veröffentlichen");
+  const btn = h("button", { class: "btn pri", type: "submit" }, ex ? t("save") : t("publish"));
   showSheet(h("form", { style: "display:flex;flex-direction:column;gap:12px", onsubmit: async e => {
       e.preventDefault();
-      const nm = name.value.trim(); if (nm.length < 2) { toast("Bitte einen Namen eintragen."); return; }
+      const nm = name.value.trim(); if (nm.length < 2) { toast(t("f_e_name")); return; }
       const its = [...rows.children].map(r => ({ n: r.children[0].value.trim().slice(0, 60), p: Math.round(parseFloat(r.children[1].value)) })).filter(i => i.n && i.p > 0);
-      if (vendor && !its.length) { toast("Bitte mindestens ein Produkt mit Preis eintragen."); return; }
-      if (vendor && !agree.checked) { toast("Bitte die Preisgarantie bestätigen."); return; }
+      if (vendor && !its.length) { toast(t("f_e_items")); return; }
+      if (vendor && !agree.checked) { toast(t("f_e_agree")); return; }
       const doc = { name: nm, cat: cat.value, dist: dist.value, addr: addr.value.trim(), descr: desc.value.trim(), kind: vendor ? "anbieter" : "tipp", items: its };
       btn.disabled = true;
-      try { await store.savePlace(doc, editId); closeSheet(); toast(ex ? "Gespeichert." : vendor ? "Dein Geschäft ist online." : "Danke. Dein Tipp ist online."); loadPlaces(); }
-      catch (er) { toast(errMsg(er)); btn.disabled = false; }
+      try { await store.savePlace(doc, editId); closeSheet(); toast(t("f_ok")); loadPlaces(); } catch (er) { toast(errMsg(er)); btn.disabled = false; }
     } },
-    h("div", { class: "row" }, h("h2", { class: "grow" }, ex ? "Eintrag bearbeiten" : vendor ? "Geschäft anmelden" : "Ort empfehlen"), h("button", { class: "btn sm", type: "button", onclick: closeSheet }, "Abbrechen")),
-    h("p", { class: "muted" }, vendor ? "Deine Preise sind öffentlich und gelten verbindlich für jeden Touristen." : "Empfiehl nur Orte, an denen du selbst fair behandelt wurdest."),
-    h("label", null, vendor ? "Name des Geschäfts" : "Name des Ortes", name),
-    h("div", { class: "row" }, h("label", { class: "grow" }, "Kategorie", cat), h("label", { class: "grow" }, "Viertel", dist)),
-    h("label", null, "Adresse oder Wegbeschreibung", addr),
-    h("label", null, vendor ? "Beschreibung" : "Deine Erfahrung in zwei Sätzen", desc),
-    h("div", { style: "display:flex;flex-direction:column;gap:6px" }, h("h3", null, vendor ? "Produkte und verbindliche Preise (in Lira)" : "Was hast du bezahlt? (in Lira)"), rows,
-      h("button", { type: "button", class: "btn sm", style: "align-self:flex-start", onclick: () => addRow() }, "+ Zeile")),
-    vendor ? h("label", { style: "flex-direction:row;align-items:flex-start;gap:8px;color:var(--ink);font-weight:400" }, agree, h("span", null, "Ich garantiere: Diese Preise gelten für jeden Kunden, egal woher er kommt.")) : null,
+    h("div", { class: "row" }, h("h2", { class: "grow" }, ex ? t("f_edit") : vendor ? t("f_shop") : t("f_place")), h("button", { class: "btn sm", type: "button", onclick: closeSheet }, t("cancel"))),
+    h("p", { class: "muted" }, vendor ? t("f_note_shop") : t("f_note_place")),
+    h("label", null, vendor ? t("f_name_shop") : t("f_name"), name),
+    h("div", { class: "row" }, h("label", { class: "grow" }, t("f_cat"), cat), h("label", { class: "grow" }, t("f_dist"), dist)),
+    h("label", null, t("f_addr"), addr), h("label", null, vendor ? t("f_desc_shop") : t("f_desc"), desc),
+    h("div", { style: "display:flex;flex-direction:column;gap:6px" }, h("h3", null, vendor ? t("f_items_shop") : t("f_items")), rows,
+      h("button", { type: "button", class: "btn sm", style: "align-self:flex-start", onclick: () => addRow() }, t("f_row"))),
+    vendor ? h("label", { style: "flex-direction:row;align-items:flex-start;gap:8px;color:var(--ink);font-weight:400" }, agree, h("span", null, t("f_agree"))) : null,
     btn));
 }
 
@@ -491,221 +478,164 @@ function openForm(editId) {
 async function upload(file) {
   if (needLogin()) return null;
   try {
-    const bmp = await createImageBitmap(file); const m = store.live ? 1280 : 640, sc = Math.min(1, m / Math.max(bmp.width, bmp.height));
+    const bmp = await createImageBitmap(file), m = store.live ? 1280 : 640, sc = Math.min(1, m / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas"); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
     c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", .8));
     const url = await store.upload(blob); return okPhoto(url) ? url : null;
-  } catch (e) { toast("Foto konnte nicht hochgeladen werden."); return null; }
+  } catch (e) { toast(t("ph_fail")); return null; }
 }
 
 /* ---------- Chat ---------- */
 let chatPh = null;
-async function loadChat() {
-  try { S.chat = await store.messages(); S.chatLoaded = true; renderChat(); }
-  catch (e) { put($("#chatList"), h("p", { class: "muted" }, "Der Chat ist gerade nicht erreichbar.")); }
-}
+async function loadChat() { try { S.chat = await store.messages(); S.chatLoaded = true; renderChat(); } catch (e) { put($("#chatList"), h("p", { class: "muted" }, t("c_err"))); } }
 function renderChat() {
-  const box = $("#chatList"); if (!S.chatLoaded) return;
-  if (!S.chat.length) { put(box, h("p", { class: "muted" }, "Noch keine Nachrichten. Schreib die erste: Wo bist du gerade, was hast du bezahlt?")); return; }
+  const box = $("#chatList"); if (!S.chatLoaded) { put(box, h("p", { class: "muted" }, t("loading"))); return; }
+  if (!S.chat.length) { put(box, h("p", { class: "muted" }, t("c_empty"))); return; }
   const v = $("#v-chat"), atEnd = v.scrollHeight - v.scrollTop - v.clientHeight < 80;
-  put(box, ...S.chat.map(m => h("div", { class: "msg" + (m.user_id === store.uid() ? " me" : "") },
-    h("span", { class: "who" }, nameEl(m.user_id)), m.body ? h("span", null, str(m.body, 500)) : null,
-    okPhoto(m.photo) ? h("img", { src: m.photo, alt: "Foto im Chat", loading: "lazy" }) : null,
-    h("div", { class: "row" }, h("span", { class: "meta grow" }, new Date(m.created_at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })),
-      m.user_id === store.uid() ? h("button", { class: "del", type: "button", onclick: async () => { try { await store.delMessage(m.id); if (store.live) loadChat(); } catch (e) { toast(errMsg(e)); } } }, "Löschen") : null))));
+  put(box, S.chat.map(m => h("div", { class: "msg" + (m.user_id === store.uid() ? " me" : ""), dir: "auto" },
+    h("span", { class: "who" }, nameEl(m.user_id)), m.body ? h("span", { dir: "auto" }, str(m.body, 500)) : null,
+    okPhoto(m.photo) ? h("img", { src: m.photo, alt: "", loading: "lazy" }) : null,
+    h("div", { class: "row" }, h("span", { class: "meta grow" }, new Date(m.created_at).toLocaleString(LOCALE[LANG], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })),
+      m.user_id === store.uid() || S.admin ? h("button", { class: "del", type: "button", onclick: async () => { try { await store.delMessage(m.id); if (store.live) loadChat(); } catch (e) { toast(errMsg(e)); } } }, t("del")) : null))));
   fillNames(box); if (atEnd) v.scrollTop = v.scrollHeight;
 }
 $("#chatBar").addEventListener("submit", async e => {
   e.preventDefault(); if (needLogin()) return;
-  const t = $("#chatText").value.trim(); if (!t && !chatPh) return;
-  try { await store.send(t.slice(0, 500), chatPh); $("#chatText").value = ""; chatPh = null; $("#chatPhotoTxt").textContent = "Foto"; if (store.live) loadChat(); const v = $("#v-chat"); setTimeout(() => v.scrollTop = v.scrollHeight, 50); }
+  const m = $("#chatText").value.trim(); if (!m && !chatPh) return;
+  try { await store.send(m.slice(0, 500), chatPh); $("#chatText").value = ""; chatPh = null; $("#chatPhotoTxt").textContent = t("c_photo"); if (store.live) loadChat(); const v = $("#v-chat"); setTimeout(() => v.scrollTop = v.scrollHeight, 50); }
   catch (er) { toast(errMsg(er)); }
 });
 $("#chatPhoto").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
-  $("#chatPhotoTxt").textContent = "Lädt …"; chatPh = await upload(f); $("#chatPhotoTxt").textContent = chatPh ? "Foto ✓" : "Foto"; e.target.value = "";
+  $("#chatPhotoTxt").textContent = t("c_load"); chatPh = await upload(f); $("#chatPhotoTxt").textContent = chatPh ? t("c_photo") + " ✓" : t("c_photo"); e.target.value = "";
 });
 
 /* ---------- Preis-Check ---------- */
 const taxiFare = km => Math.max(DATA.taxi.min, DATA.taxi.start + DATA.taxi.km * km);
-function verdict(price, lo, hi) {
-  const range = "Üblich sind " + tl(lo) + " bis " + tl(hi) + ".";
-  if (price <= hi) return { c: "good", t: price < lo ? "Günstig" : "Fair", d: range };
-  if (price <= hi * 1.5) return { c: "warn", t: "Eher teuer", d: range + " Vergleiche oder frag nach der Preisliste." };
-  return { c: "bad", t: "Deutlich zu teuer", d: range + " Lass dir eine Preisliste zeigen oder geh weiter." };
+function verdict(p, lo, hi) {
+  const range = t("v_range", { lo: tl(lo), hi: tl(hi) });
+  if (p <= hi) return { c: "good", t: p < lo ? t("v_cheap") : t("v_fair"), d: range };
+  if (p <= hi * 1.5) return { c: "warn", t: t("v_dear"), d: range + " " + t("v_dear_d") };
+  return { c: "bad", t: t("v_bad"), d: range + " " + t("v_bad_d") };
 }
 function renderCheck() {
-  const groups = [...new Set(DATA.checks.map(c => c.g))];
-  const item = h("select", { id: "ckItem" }, groups.map(g => h("optgroup", { label: g }, DATA.checks.filter(c => c.g === g).map(c => h("option", { value: c.id }, c.n)))));
-  const price = h("input", { type: "number", id: "ckPrice", min: "1", step: "1", inputmode: "numeric", placeholder: "z. B. 300" });
+  const item = h("select", { id: "ckItem" }, DATA.checks.map(c => h("option", { value: c.id }, tx(c.n))));
+  const price = h("input", { type: "number", id: "ckPrice", min: "1", step: "1", inputmode: "numeric", placeholder: "₺" });
   const km = h("input", { type: "number", id: "ckKm", min: "0", step: "0.5", inputmode: "decimal", value: "8" });
-  const kmWrap = h("label", { for: "ckKm" }, "Strecke in Kilometern", km);
+  const kmWrap = h("label", { for: "ckKm" }, t("ck_km"), km);
   const out = h("div", { "aria-live": "polite" });
   const calc = () => {
     const c = DATA.checks.find(x => x.id === item.value); kmWrap.classList.toggle("hide", !c.taxi);
-    const p = parseFloat(price.value);
-    if (!(p > 0)) { put(out, ); return; }
+    const p = parseFloat(price.value); if (!(p > 0)) { put(out); return; }
     let v;
-    if (c.taxi) {
-      const f = taxiFare(Math.max(0, parseFloat(km.value) || 0));
-      v = verdict(p, Math.round(f * 0.95), Math.round(f * 1.25));
-      v.d = "Laut Taxameter etwa " + tl(f) + ", mit Stau und Maut etwas mehr." + (v.c === "good" ? "" : v.c === "warn" ? " Frag, ob das Taxameter läuft." : " Besteh auf dem Taxameter oder steig aus.");
-    } else v = verdict(p, c.lo, c.hi);
-    put(out, h("div", { class: "verdict " + v.c }, h("b", null, v.t), h("p", null, v.d), c.note ? h("p", { class: "muted" }, c.note) : null, h("p", { class: "meta" }, tl(p) + " " + eur(p))));
+    if (c.taxi) { const f = taxiFare(Math.max(0, parseFloat(km.value) || 0)); v = verdict(p, Math.round(f * 0.95), Math.round(f * 1.25)); v.d = t("v_taxi", { f: tl(f) }) + (v.c === "good" ? "" : " " + t("v_taxi_bad")); }
+    else v = verdict(p, c.lo, c.hi);
+    put(out, h("div", { class: "verdict " + v.c }, h("b", null, v.t), h("p", null, v.d), c.note ? h("p", { class: "muted" }, tx(c.note)) : null, h("p", { class: "meta" }, tl(p) + " " + eur(p))));
   };
   [item, price, km].forEach(e => e.addEventListener("input", calc)); calc();
   const kmT = h("input", { type: "number", id: "km", min: "0", step: "0.5", value: "8", inputmode: "decimal" });
   const tOut = h("div", { class: "pr" });
-  const tCalc = () => { const f = taxiFare(Math.max(0, parseFloat(kmT.value) || 0));
-    put(tOut, h("span", { class: "l" }, "Fair laut Taxameter", h("small", null, "plus Maut; im Stau etwas mehr")), h("span", { class: "v" }, tl(f), h("small", null, eur(f)))); };
+  const tCalc = () => { const f = taxiFare(Math.max(0, parseFloat(kmT.value) || 0)); put(tOut, h("span", { class: "l" }, t("tx_fair"), h("small", null, t("tx_plus"))), h("span", { class: "v" }, tl(f), h("small", null, eur(f)))); };
   kmT.addEventListener("input", tCalc); tCalc();
-  const rate = h("input", { type: "number", id: "rate", min: "1", step: "0.1", value: S.rate, style: "width:96px", "aria-label": "Lira pro Euro" });
+  const rate = h("input", { type: "number", id: "rate", min: "1", step: "0.1", value: S.rate, style: "width:96px", "aria-label": "₺ / €" });
   rate.addEventListener("change", () => { const r = parseFloat(rate.value); if (r > 1) { S.rate = r; ls.set("duerust-rate", r); renderCheck(); if (S.open) renderDetail(); } });
-  const fmtR = c => c.taxi ? "71,94 ₺ + 47,92 ₺/km" : tl(c.lo) + "–" + tl(c.hi);
-  put($("#v-check"), 
-    h("h2", null, "Ist das fair?"),
-    h("p", { class: "muted" }, "Gib ein, was man von dir verlangt. Du siehst sofort, ob das normal ist."),
-    h("div", { class: "card" }, h("label", { for: "ckItem" }, "Was?", item), kmWrap, h("label", { for: "ckPrice" }, "Verlangter Preis in Lira", price), out),
-    h("div", { class: "card" }, h("h3", null, "Taxi-Rechner"), h("label", { for: "km" }, "Strecke in Kilometern", kmT), h("div", { class: "plist" }, tOut),
-      h("p", { class: "muted" }, "Gelbes Taxi, Tarif seit 20.07.2026: 71,94 ₺ Start, 47,92 ₺ pro km, mindestens 230 ₺. Kein Nachtzuschlag. Taxameter aus oder Festpreis: aussteigen oder per App (BiTaksi, Uber) bestellen.")),
-    h("div", { class: "card" }, h("h3", null, "Übliche Preise 2026"), h("div", { class: "plist" }, DATA.checks.map(c => h("div", { class: "pr" }, h("span", { class: "l" }, c.n, c.note ? h("small", null, c.note) : null), h("span", { class: "v" }, fmtR(c)))))),
-    h("div", { class: "card" }, h("h3", null, "Eintritt (in Euro festgelegt)"), h("div", { class: "plist" },
-      h("div", { class: "pr" }, h("span", { class: "l" }, "Hagia Sophia", h("small", null, "obere Galerie")), h("span", { class: "v" }, "25 €")),
-      h("div", { class: "pr" }, h("span", { class: "l" }, "Galataturm"), h("span", { class: "v" }, "30 €")),
-      h("div", { class: "pr" }, h("span", { class: "l" }, "Blaue Moschee"), h("span", { class: "v" }, "kostenlos"))),
-      h("p", { class: "muted" }, "Straßenhändler mit „Skip the line“-Tickets verlangen oft deutlich mehr.")),
-    h("div", { class: "card" }, h("h3", null, "Umrechnung"), h("div", { class: "row" }, h("span", null, "1 € ="), rate, h("span", null, "₺")),
-      h("p", { class: "muted" }, "Voreinstellung nur ungefähr. Bitte an den Tageskurs anpassen.")),
-    sourcesEl());
-}
-function sourcesEl() {
   const links = DATA.sources.filter(s => okUrl(s[1]));
-  return h("p", { class: "muted" }, "Quellen: ", links.map((s, i) => [h("a", { href: s[1], target: "_blank", rel: "noopener" }, s[0]), i < links.length - 1 ? ", " : ""]), ". Preise ändern sich in der Türkei schnell.");
-}
-
-/* ---------- Hilfe ---------- */
-function renderHilfe() {
-  put($("#v-hilfe"), 
-    h("h2", null, "Hilfe unterwegs"),
-    h("div", { class: "card" }, h("h3", null, "Notfall"),
-      h("div", { class: "plist" },
-        h("div", { class: "pr" }, h("span", { class: "l" }, "Notruf", h("small", null, "Polizei, Rettung, Feuerwehr")), h("a", { class: "big", href: "tel:112" }, "112")),
-        h("div", { class: "pr" }, h("span", { class: "l" }, "Verbraucher-Beschwerde", h("small", null, "Bei Abzocke beim Einkauf")), h("a", { class: "big", href: "tel:175" }, "175")),
-        h("div", { class: "pr" }, h("span", { class: "l" }, "Deutsches Generalkonsulat", h("small", null, "İnönü Cad. 10, Gümüşsuyu · Pass verloren, ernste Notlage")), h("a", { class: "btn sm", href: "tel:+902123346100" }, "+90 212 334 61 00")))),
-    h("div", { class: "card" }, h("h3", null, "Wenn du abgezockt wirst"),
-      h("p", null, "Ruhig bleiben, Quittung (fiş) verlangen und ein Foto von Karte, Rechnung und Ladenschild machen."),
-      h("p", null, "Bei Geschäften und Restaurants hilft die Verbraucher-Hotline 175. Bei Taxis: Kennzeichen fotografieren."),
-      h("p", null, "Danach hier bewerten, damit andere gewarnt sind.")),
-    h("div", { class: "card" }, h("h3", null, "Wichtige Sätze auf Türkisch"),
-      h("div", null, DATA.phrases.map(p => h("div", { class: "phr" }, h("span", { class: "tr", lang: "tr" }, p[0]), h("span", { class: "say" }, p[1]), h("span", { class: "de" }, p[2]),
-        h("button", { class: "btn sm", type: "button", "aria-label": "Satz kopieren: " + p[0], onclick: () => copy(p[0], "Kopiert: " + p[0]) }, "Kopieren")))),
-      h("p", { class: "muted" }, "Großgeschriebene Silben werden betont.")),
-    h("div", { class: "card" }, h("h3", null, "Bekannte Maschen"),
-      h("p", null, "Speisekarte ohne Preise: vor dem Bestellen nach dem Preis fragen."),
-      h("p", null, "Schuhputzer lässt die Bürste fallen: nicht aufheben, weitergehen."),
-      h("p", null, "Fremder lädt in eine Bar ein: die Rechnung zahlst am Ende du."),
-      h("p", null, "Taxi „ohne Taxameter, guter Preis“: immer teurer als der Tarif."),
-      h("p", null, "Shisha oder Tee „aufs Haus“: oft steht es später doch auf der Rechnung. Nachfragen.")),
-    h("p", { class: "muted" }, "Quellen: ", h("a", { href: "https://istanbul.com/de/blog/general-info/important-phone-numbers-in-turkey", target: "_blank", rel: "noopener" }, "Wichtige Telefonnummern"), ", ",
-      h("a", { href: "https://www.auswaertiges-amt.de/de/aussenpolitik/laender/tuerkei-node/tuerkei/201966", target: "_blank", rel: "noopener" }, "Auswärtiges Amt")));
+  put($("#v-check"),
+    h("h2", null, t("ck_t")), h("p", { class: "muted" }, t("ck_sub")),
+    h("div", { class: "card" }, h("label", { for: "ckItem" }, t("ck_what"), item), kmWrap, h("label", { for: "ckPrice" }, t("ck_price"), price), out),
+    h("div", { class: "card" }, h("h3", null, t("tx_t")), h("label", { for: "km" }, t("ck_km"), kmT), h("div", { class: "plist" }, tOut), h("p", { class: "muted" }, t("tx_note"))),
+    h("div", { class: "card" }, h("h3", null, t("usual")), h("div", { class: "plist" }, DATA.checks.filter(c => !c.taxi).map(c => h("div", { class: "pr" }, h("span", { class: "l" }, tx(c.n)), h("span", { class: "v" }, tl(c.lo) + " – " + tl(c.hi)))))),
+    h("div", { class: "card" }, h("h3", null, t("en_t")), h("div", { class: "plist" },
+      h("div", { class: "pr" }, h("span", { class: "l" }, "Hagia Sophia", h("small", null, t("en_gal"))), h("span", { class: "v" }, "25 €")),
+      h("div", { class: "pr" }, h("span", { class: "l" }, "Galata"), h("span", { class: "v" }, "30 €")),
+      h("div", { class: "pr" }, h("span", { class: "l" }, "Sultanahmet Camii"), h("span", { class: "v" }, t("en_free"))))),
+    h("div", { class: "card" }, h("h3", null, t("fx_t")), h("div", { class: "row", dir: "ltr" }, h("span", null, "1 € ="), rate, h("span", null, "₺")), h("p", { class: "muted" }, t("fx_note"))),
+    h("p", { class: "muted" }, t("src_t") + ": ", links.map((s, i) => [h("a", { href: s[1], target: "_blank", rel: "noopener" }, s[0]), i < links.length - 1 ? ", " : ""]), ". " + t("src_note")));
 }
 
 /* ---------- Profil ---------- */
-function shareCardEl() {
-  return h("div", { class: "card" }, h("h3", null, "Freunde fahren auch nach Istanbul?"),
-    h("p", { class: "muted" }, "Je mehr Touristen mitmachen, desto mehr faire Orte findest du."),
-    h("button", { class: "btn pri", type: "button", style: "align-self:flex-start", onclick: shareApp }, "App weiterempfehlen"),
-    h("p", { class: "muted" }, "Auf den Home-Bildschirm: im Browser auf „Teilen“ bzw. das Menü tippen und „Zum Home-Bildschirm“ wählen. Dann öffnet sich Dürüst wie eine App."));
+function shareBox() {
+  return h("div", { class: "card" }, h("h3", null, t("sc_t")), h("p", { class: "muted" }, t("sc_d")),
+    h("button", { class: "btn pri", type: "button", style: "align-self:flex-start", onclick: shareApp }, t("sc_btn")), h("p", { class: "muted" }, t("sc_home")));
 }
+function trustBox() { return h("div", { class: "card" }, h("h3", null, t("tr_t")), h("p", null, t("tr1")), h("p", null, t("tr2")), h("p", null, t("tr3"))); }
 function renderProfil() {
   const v = $("#v-profil");
   if (store.live && !store.uid()) {
-    const em = h("input", { type: "email", id: "loginEmail", autocomplete: "email", placeholder: "deine@email.de", required: true });
-    const btn = h("button", { class: "btn pri", type: "submit" }, "Anmelde-Link schicken");
-    put(v, h("h2", null, "Anmelden"),
+    const em = h("input", { type: "email", id: "loginEmail", autocomplete: "email", placeholder: "name@mail.com", required: true });
+    const btn = h("button", { class: "btn pri", type: "submit" }, t("li_send"));
+    put(v, h("h2", null, t("li_t")),
       h("form", { class: "card", onsubmit: async e => {
           e.preventDefault(); btn.disabled = true;
-          try { await store.signIn(em.value.trim()); put(v, h("h2", null, "Schau in dein Postfach"), h("p", null, "Wir haben dir einen Link an " + em.value.trim() + " geschickt. Tippe darauf, dann bist du angemeldet.")); }
-          catch (er) { toast(errMsg(er)); btn.disabled = false; }
-        } },
-        h("p", null, "Zum Lesen brauchst du kein Konto. Zum Empfehlen, Bewerten und Chatten schon."),
-        h("label", { for: "loginEmail" }, "E-Mail", em), btn,
-        h("p", { class: "muted" }, "Kein Passwort nötig. Deine E-Mail wird nicht angezeigt.")),
-      shareCardEl(), trustCard());
+          try { await store.signIn(em.value.trim()); put(v, h("h2", null, t("li_sent_t")), h("p", null, t("li_sent", { m: em.value.trim() }))); } catch (er) { toast(errMsg(er)); btn.disabled = false; }
+        } }, h("p", null, t("li_d")), h("label", { for: "loginEmail" }, t("li_mail"), em), btn, h("p", { class: "muted" }, t("li_note"))),
+      shareBox(), trustBox());
     return;
   }
-  if (store.live && !S.me) { put(v, h("p", { class: "muted" }, "Lade Profil …")); return; }
-  const me = S.me; if (!me) return;
-  const myPlaces = S.places.filter(p => p.owner && p.owner === store.uid());
-  const favs = S.places.filter(p => S.favs.has(p.id));
+  if (!S.me) { put(v, h("p", { class: "muted" }, t("loading"))); return; }
+  const me = S.me, myPlaces = S.places.filter(p => p.owner && p.owner === store.uid()), favs = S.places.filter(p => S.favs.has(p.id));
   const nm = h("input", { type: "text", id: "pName", maxlength: "40", value: me.name });
   const seg = h("div", { class: "seg" },
-    h("button", { type: "button", class: me.role === "tourist" ? "on" : "", onclick: () => saveProfile({ role: "tourist" }) }, "Tourist"),
-    h("button", { type: "button", class: me.role === "anbieter" ? "on" : "", onclick: () => saveProfile({ role: "anbieter" }) }, "Anbieter"));
-  const linkList = (arr, empty) => arr.length ? arr.map(p => h("a", { class: "btn", href: "#ort-" + p.id, style: "flex-direction:column;align-items:flex-start" }, str(p.name, 80), h("span", { class: "meta" }, p.cat + " · " + p.st.views + " Aufrufe · " + p.st.n + " Bewertungen"))) : h("p", { class: "muted" }, empty);
-  put(v, 
-    h("h2", null, "Hallo, " + me.name),
-    h("div", { class: "card" }, h("h3", null, "Gemerkt"), linkList(favs, "Noch nichts. Tippe bei einem Ort auf „Merken“.")),
-    shareCardEl(),
-    h("div", { class: "card" }, h("h3", null, "Ich nutze die App als"), seg,
-      h("p", { class: "muted" }, me.role === "anbieter" ? "Als Anbieter meldest du dein Geschäft an und veröffentlichst Preise, die für jeden Touristen verbindlich gelten." : "Als Tourist empfiehlst du faire Orte, vergibst Sterne und schreibst im Chat."),
-      h("button", { class: "btn pri", type: "button", style: "align-self:flex-start", onclick: () => openForm() }, me.role === "anbieter" ? "Geschäft anmelden" : "Ort empfehlen")),
-    h("div", { class: "card" }, h("h3", null, "Meine Einträge"), linkList(myPlaces, "Noch keine."), h("p", { class: "meta" }, "Abgegebene Bewertungen: " + S.myRatings)),
+    h("button", { type: "button", class: me.role === "tourist" ? "on" : "", onclick: () => saveProfile({ role: "tourist" }) }, t("role_tourist")),
+    h("button", { type: "button", class: me.role === "anbieter" ? "on" : "", onclick: () => saveProfile({ role: "anbieter" }) }, t("role_vendor")));
+  const linkList = (arr, empty) => arr.length ? arr.map(p => h("a", { class: "btn", href: "#ort-" + p.id, style: "flex-direction:column;align-items:flex-start" }, str(p.name, 80),
+    h("span", { class: "meta" }, catLabel(p.cat) + " · " + t("views", { n: num(p.st.views) })))) : h("p", { class: "muted" }, empty);
+  put(v, h("h2", null, t("hello", { n: me.name })),
+    S.admin && !store.live ? h("div", { class: "card admin" }, h("h3", null, t("adm_t")), h("p", { class: "muted" }, t("demo_admin"))) : null,
+    h("div", { class: "card" }, h("h3", null, t("favs")), linkList(favs, t("e_fav"))),
+    shareBox(),
+    h("div", { class: "card" }, h("h3", null, t("role_t")), seg, h("p", { class: "muted" }, me.role === "anbieter" ? t("role_vendor_d") : t("role_tourist_d")),
+      h("button", { class: "btn pri", type: "button", style: "align-self:flex-start", onclick: () => openForm() }, me.role === "anbieter" ? t("f_shop") : t("f_place"))),
+    h("div", { class: "card" }, h("h3", null, t("mine")), linkList(myPlaces, t("mine_empty")), h("p", { class: "meta" }, t("my_r", { n: num(S.myRatings) }))),
     h("form", { class: "card", onsubmit: e => { e.preventDefault(); const n = nm.value.trim(); if (n) saveProfile({ name: n.slice(0, 40) }); } },
-      h("label", { for: "pName" }, "Angezeigter Name", nm),
-      h("button", { class: "btn sm", type: "submit", style: "align-self:flex-start" }, "Name speichern"),
-      h("p", { class: "muted" }, "Tipp: Vorname und Stadt, z. B. „Lena aus Köln“. So wirken Empfehlungen echter.")),
-    trustCard(),
-    store.live ? h("button", { class: "btn", type: "button", style: "align-self:flex-start", onclick: async () => { await store.signOut(); S.me = null; afterAuth(); } }, "Abmelden") : null);
-}
-function trustCard() {
-  return h("div", { class: "card" }, h("h3", null, "So entsteht Vertrauen"),
-    h("p", null, "Ein Ort gilt erst ab 3 Bewertungen und mindestens 4 Sternen im Schnitt als vertrauenswürdig."),
-    h("p", null, "Meldet ein Tourist, dass ein Anbieter mehr als den veröffentlichten Preis verlangt hat, verliert der Anbieter den Status."),
-    h("p", null, "„Von uns recherchiert“ heißt: aus Reiseführern 2026 zusammengestellt, aber noch nicht von Touristen geprüft."),
-    h("p", null, "Aufrufe sind öffentlich und zählen jedes Gerät einmal."));
+      h("label", { for: "pName" }, t("name_l"), nm), h("button", { class: "btn sm", type: "submit", style: "align-self:flex-start" }, t("name_save")), h("p", { class: "muted" }, t("name_tip"))),
+    trustBox(),
+    store.live ? h("button", { class: "btn", type: "button", style: "align-self:flex-start", onclick: async () => { await store.signOut(); S.me = null; S.admin = false; afterAuth(); } }, t("logout")) : null);
 }
 async function saveProfile(patch) {
   const p = Object.assign({}, S.me, patch);
-  try { await store.saveProfile(p); S.me = p; S.names[store.uid()] = p.name; renderProfil(); gate(); toast("Gespeichert."); }
-  catch (e) { toast(errMsg(e)); }
+  try { await store.saveProfile(p); S.me = p; S.names[store.uid()] = p.name; renderProfil(); renderFilters(); toast(t("adm_saved")); } catch (e) { toast(errMsg(e)); }
 }
 async function afterAuth() {
   try { S.me = await store.profile(); } catch (e) { S.me = null; }
   if (S.me) S.names[store.uid()] = S.me.name;
+  try { S.admin = await store.isAdmin(); } catch (e) { S.admin = false; }
   try { S.myRatings = await store.myRatingsCount(); } catch (e) {}
-  gate(); renderProfil(); renderChat(); renderRateBox();
-}
-function gate() {
-  $("#addBtn").textContent = role() === "anbieter" ? "+ Geschäft" : "+ Ort";
-  const ban = $("#banner");
-  if (!store.live) { ban.textContent = "Testphase: Was du einträgst, bleibt vorerst nur auf diesem Gerät."; ban.classList.remove("hide"); }
-  else ban.classList.add("hide");
+  renderFilters(); renderProfil(); renderChat(); renderStars(); if (S.open) renderDetail();
 }
 
-/* ---------- Navigation ---------- */
-const VIEWS = ["orte", "check", "chat", "hilfe", "profil"];
+/* ---------- Sprache wechseln, Navigation ---------- */
+function renderAll() {
+  applyStatic(); renderFilters(); renderPlaces(); renderStars(); renderCheck(); renderChat(); renderProfil();
+  const ban = $("#banner"); if (!store.live) { ban.textContent = t("demo"); ban.classList.remove("hide"); } else ban.classList.add("hide");
+  if (S.open) { if ($("#dyn")) renderDetail(); else closeSheet(); }
+}
+function setupLang() {
+  const sel = $("#langSel");
+  put(sel, I18N.langs.map(l => h("option", { value: l.id }, l.name))); sel.value = LANG;
+  sel.addEventListener("change", () => { LANG = sel.value; ls.set("duerust-lang", LANG); renderAll(); });
+}
+const VIEWS = ["orte", "stars", "check", "chat", "profil"];
 function route() {
   const hsh = location.hash.slice(1), m = /^ort-(.+)$/.exec(hsh);
-  const v = m ? "orte" : (VIEWS.includes(hsh) ? hsh : hsh === "preise" ? "check" : "orte");
+  const v = m ? "orte" : (VIEWS.includes(hsh) ? hsh : "orte");
   document.querySelectorAll(".view").forEach(e => e.classList.toggle("on", e.id === "v-" + v));
   document.querySelectorAll("nav a").forEach(a => { const on = a.dataset.v === v; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-  if (m) { if (S.open !== m[1]) openPlace(m[1]); }
-  else if (S.open) closeSheet();
-  if (v === "profil") renderProfil();
+  if (m) { if (S.open !== m[1]) openPlace(m[1]); } else if (S.open) closeSheet();
   if (v === "chat") { const c = $("#v-chat"); setTimeout(() => c.scrollTop = c.scrollHeight, 0); }
 }
 window.addEventListener("hashchange", route);
 $("#q").addEventListener("input", e => { S.q = e.target.value; renderPlaces(); });
+$("#distSel").addEventListener("change", e => { S.dist = e.target.value; renderPlaces(); });
 $("#addBtn").addEventListener("click", () => openForm());
 $("#favChip").addEventListener("click", e => { S.onlyFav = !S.onlyFav; e.currentTarget.setAttribute("aria-pressed", String(S.onlyFav)); renderPlaces(); });
-$("#trustChip").addEventListener("click", e => { S.onlyTrust = !S.onlyTrust; e.currentTarget.setAttribute("aria-pressed", String(S.onlyTrust)); renderPlaces(); });
+$("#trustChip").addEventListener("click", e => { S.onlyOk = !S.onlyOk; e.currentTarget.setAttribute("aria-pressed", String(S.onlyOk)); renderPlaces(); });
 $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeSheet(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 
 async function boot() {
-  renderChips(); renderCheck(); renderHilfe(); gate(); route();
+  setupLang(); renderAll(); route();
   try { await store.init(afterAuth); } catch (e) {}
   await afterAuth();
   store.onMessages(() => loadChat());
