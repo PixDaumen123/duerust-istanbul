@@ -1,5 +1,5 @@
 -- Dürüst Istanbul: Datenbank-Schema für Supabase
--- Einmal im SQL-Editor des Supabase-Projekts ausführen.
+-- Einmal im SQL-Editor des Supabase-Projekts ausführen, danach seed.sql.
 -- Alle Tabellen tragen das Präfix ist_, damit sie auch in einem
 -- bestehenden Projekt neben anderen Tabellen liegen können.
 
@@ -20,8 +20,8 @@ create policy "ist_profiles ändern" on public.ist_profiles for update to authen
 -- Orte und Geschäfte -------------------------------------------------
 create table if not exists public.ist_places (
   id uuid primary key default gen_random_uuid(),
-  owner uuid not null default auth.uid() references auth.users on delete cascade,
-  kind text not null check (kind in ('tipp','anbieter')),
+  owner uuid default auth.uid() references auth.users on delete cascade, -- leer bei recherchierten Orten
+  kind text not null check (kind in ('tipp','anbieter','redaktion')),
   name text not null check (char_length(name) between 2 and 80),
   cat text not null check (char_length(cat) <= 40),
   dist text not null check (char_length(dist) <= 40),
@@ -29,6 +29,7 @@ create table if not exists public.ist_places (
   descr text not null default '' check (char_length(descr) <= 600),
   items jsonb not null default '[]'::jsonb
     check (jsonb_typeof(items) = 'array' and jsonb_array_length(items) <= 30),
+  info jsonb not null default '{}'::jsonb check (jsonb_typeof(info) = 'object'), -- level, tip, src
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -38,11 +39,12 @@ create policy "ist_places lesen" on public.ist_places for select using (true);
 create policy "ist_places anlegen" on public.ist_places for insert to authenticated
   with check (
     owner = (select auth.uid())
+    and kind in ('tipp','anbieter')
     and (kind = 'tipp' or exists (
       select 1 from public.ist_profiles pr where pr.id = (select auth.uid()) and pr.role = 'anbieter'))
   );
 create policy "ist_places ändern" on public.ist_places for update to authenticated
-  using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
+  using (owner = (select auth.uid())) with check (owner = (select auth.uid()) and kind in ('tipp','anbieter'));
 create policy "ist_places löschen" on public.ist_places for delete to authenticated
   using (owner = (select auth.uid()));
 
