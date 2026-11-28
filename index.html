@@ -118,7 +118,12 @@ button.card{text-align:left;cursor:pointer;width:100%}
 #toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:14px;display:none;z-index:9;max-width:90%}
 a{color:var(--brand)}
 .chip[aria-pressed="true"]{background:var(--aqua);color:#fff;border-color:var(--aqua)}
-#distSel{width:auto;flex:1 1 150px;padding:7px 10px;font-size:14px}
+#distSel,#sortSel{width:auto;flex:1 1 140px;padding:7px 10px;font-size:14px}
+.pl{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px dashed var(--line);padding-top:8px}
+.pl .r{display:flex;align-items:center;gap:6px;margin-inline-start:auto}
+.plbox{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.plbox>div{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.lvpick{display:flex;gap:6px;flex-wrap:wrap}
 .verdict{border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px}
 .verdict b{font:700 19px/1.2 var(--display)}
 .verdict.good{background:var(--good-bg);color:var(--good)}
@@ -166,6 +171,7 @@ a{color:var(--brand)}
       <div class="chips" id="chips" ></div>
       <div class="row">
         <select id="distSel" class="grow" data-i18n-al="f_dist"></select>
+        <select id="sortSel" data-i18n-al="sort_l"></select>
         <button class="chip" id="favChip" type="button" aria-pressed="false" data-i18n="chip_fav"></button>
         <button class="chip" id="trustChip" type="button" aria-pressed="false" data-i18n="chip_ok"></button>
       </div>

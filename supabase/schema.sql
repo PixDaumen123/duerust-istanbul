@@ -46,6 +46,7 @@ create table if not exists public.ist_places (
   items jsonb not null default '[]'::jsonb
     check (jsonb_typeof(items) = 'array' and jsonb_array_length(items) <= 30),
   info jsonb not null default '{}'::jsonb check (jsonb_typeof(info) = 'object'), -- level, descr/tip je Sprache, src
+  level smallint check (level between 1 and 4), -- Preisniveau 1 günstig … 4 sehr teuer
   status text not null default 'neu' check (status in ('neu','ok','warn')), -- nur Admin
   star boolean not null default false, -- nur Admin
   created_at timestamptz not null default now(),
@@ -68,8 +69,8 @@ create policy "ist_places löschen" on public.ist_places for delete to authentic
 
 -- Nutzer dürfen status, star und info nie selbst setzen: nur diese Spalten sind beschreibbar
 revoke insert, update on public.ist_places from anon, authenticated;
-grant insert (kind, name, cat, dist, addr, descr, items) on public.ist_places to authenticated;
-grant update (name, cat, dist, addr, descr, items, updated_at) on public.ist_places to authenticated;
+grant insert (kind, name, cat, dist, addr, descr, items, level) on public.ist_places to authenticated;
+grant update (name, cat, dist, addr, descr, items, level, updated_at) on public.ist_places to authenticated;
 
 -- Einstufung und Stars: ausschließlich Admins
 create or replace function public.ist_admin_set(p_place uuid, p_status text, p_star boolean)

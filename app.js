@@ -115,15 +115,15 @@ const normStats = s => ({ n: +(s && s.n) || 0, avg: +(s && s.avg) || 0, kept: +(
 
 /* ---------- Demo-Speicher (nur dieses Gerät; Demo-Nutzer ist Admin) ---------- */
 function DemoStore() {
-  const KEY = "duerust-demo-v2", now = Date.now(), iso = ms => new Date(now - ms).toISOString();
+  const KEY = "duerust-demo-v3", now = Date.now(), iso = ms => new Date(now - ms).toISOString();
   const seed = () => ({
     me: { id: "demo-ich", name: "Demo", role: "tourist" },
     names: { "demo-a": "Lena, Köln", "demo-b": "Murat, Berlin", "demo-c": "Anna, Kazan" },
     admin: { "beispiel-gewuerz": { status: "ok", star: true } },
     places: [
-      { id: "beispiel-tee", owner: "demo-a", kind: "tipp", name: "Beispiel: Teestube am Fähranleger", cat: "cafe", dist: "Karaköy", addr: "", descr: "Çay zum normalen Preis, direkt am Wasser.",
+      { id: "beispiel-tee", owner: "demo-a", kind: "tipp", name: "Beispiel: Teestube am Fähranleger", cat: "cafe", dist: "Karaköy", level: 1, addr: "", descr: "Çay zum normalen Preis, direkt am Wasser.",
         items: [{ n: "Çay", p: 25 }, { n: "Simit", p: 20 }], created_at: iso(864e5) },
-      { id: "beispiel-gewuerz", owner: "demo-b", kind: "anbieter", name: "Beispiel: Gewürzstand Musterhändler", cat: "sweets", dist: "Eminönü", addr: "", descr: "Beispiel für einen Anbieter mit verbindlichen Preisen.",
+      { id: "beispiel-gewuerz", owner: "demo-b", kind: "anbieter", name: "Beispiel: Gewürzstand Musterhändler", cat: "sweets", dist: "Eminönü", level: 2, addr: "", descr: "Beispiel für einen Anbieter mit verbindlichen Preisen.",
         items: [{ n: "Lokum 500 g", p: 350 }, { n: "Sumak 100 g", p: 80 }, { n: "Baklava 1 kg", p: 900 }], created_at: iso(2 * 864e5) }
     ],
     ratings: [
@@ -140,7 +140,7 @@ function DemoStore() {
   let d = ls.get(KEY) || seed(); d.admin = d.admin || {};
   const save = () => { if (!ls.set(KEY, d)) throw new Error("storage"); };
   const listeners = [];
-  const curated = () => DATA.places.map(p => ({ id: p.id, owner: null, kind: "redaktion", name: p.name, cat: p.cat, dist: p.dist, addr: p.addr, descr: tx(p.descr), items: [],
+  const curated = () => DATA.places.map(p => ({ id: p.id, owner: null, kind: "redaktion", name: p.name, cat: p.cat, dist: p.dist, level: p.level, addr: p.addr, descr: tx(p.descr), items: [],
     info: { key: p.id, level: p.level, d: p.descr, tip: p.tip || null, src: p.src }, created_at: "2026-11-01T00:00:00Z" }));
   return {
     live: false,
@@ -179,7 +179,7 @@ function DemoStore() {
 const store = LIVE ? SupaStore() : DemoStore();
 
 /* ---------- Zustand ---------- */
-const S = { places: [], loaded: false, chat: [], chatLoaded: false, me: null, admin: false, names: {}, cat: "all", dist: "", q: "", onlyFav: false, onlyOk: false,
+const S = { places: [], loaded: false, chat: [], chatLoaded: false, me: null, admin: false, names: {}, cat: "all", dist: "", sort: "rec", q: "", onlyFav: false, onlyOk: false,
   open: null, myRating: null, rate: ls.get("duerust-rate", 55), myRatings: 0, favs: new Set(ls.get("duerust-favs", [])) };
 const signedIn = () => !!store.uid() && (!store.live || !!S.me);
 const role = () => S.me ? S.me.role : "tourist";
@@ -209,6 +209,7 @@ const items = p => Array.isArray(p.items) ? p.items.filter(i => i && typeof i.n 
 const info = p => (p.info && typeof p.info === "object") ? p.info : {};
 const pDescr = p => p.kind === "redaktion" && info(p).d ? tx(info(p).d) : str(p.descr, 600);
 const pTip = p => tx(info(p).tip);
+const lvl = p => +p.level || +info(p).level || 0;
 function levelEl(l) { l = +l; if (!(l >= 1 && l <= 4)) return null; return h("span", { class: "level" }, "₺".repeat(l), h("i", null, "₺".repeat(4 - l)), h("span", { class: "meta" }, " " + t("lv" + l))); }
 function badges(p) {
   return [p.star ? h("span", { class: "pill star" }, "★ " + t("b_star")) : null,
@@ -216,6 +217,13 @@ function badges(p) {
     p.status === "warn" ? h("span", { class: "pill bad" }, "! " + t("b_warn")) : null];
 }
 const ORDER = { ok: 2, neu: 1, warn: 0 };
+const valueScore = p => p.st.n && lvl(p) ? p.st.avg * 2 - lvl(p) : -99;
+function sortBy(arr, mode) {
+  if (mode === "value") return arr.sort((a, b) => valueScore(b) - valueScore(a) || b.st.n - a.st.n);
+  if (mode === "rating") return arr.sort((a, b) => (b.st.n ? b.st.avg : -1) - (a.st.n ? a.st.avg : -1) || b.st.n - a.st.n);
+  if (mode === "cheap") return arr.sort((a, b) => (lvl(a) || 9) - (lvl(b) || 9) || (b.st.avg - a.st.avg));
+  return sortPlaces(arr);
+}
 const sortPlaces = arr => arr.sort((a, b) => (b.star - a.star) || (ORDER[b.status] ?? 1) - (ORDER[a.status] ?? 1) || b.st.avg - a.st.avg || b.st.n - a.st.n || (b.created_at || "").localeCompare(a.created_at || ""));
 const placeUrl = id => location.origin + location.pathname + "#ort-" + id;
 const appUrl = () => location.origin + location.pathname;
@@ -232,7 +240,14 @@ function placeCard(p, big) {
     h("div", { class: "row" }, h("span", { class: "name grow", dir: "auto" }, str(p.name, 80)), S.favs.has(p.id) ? h("span", { class: "pill bad" }, "♥") : null),
     h("div", { class: "meta" }, catLabel(p.cat) + " · " + distLabel(p.dist)),
     big && pDescr(p) ? h("p", { dir: "auto" }, pDescr(p)) : null,
-    h("div", { class: "row" }, badges(p), st.n ? [starsEl(st.avg), h("span", { class: "meta" }, fmtAvg(st.avg) + " (" + st.n + ")")] : null, levelEl(info(p).level)));
+    (p.star || p.status !== "neu") ? h("div", { class: "row" }, badges(p)) : null,
+    plRow(p));
+}
+function plRow(p) {
+  const st = p.st;
+  return h("div", { class: "pl", "aria-label": t("pl_t") },
+    levelEl(lvl(p)) || h("span", { class: "meta" }, t("price_l") + ": –"),
+    h("span", { class: "r" }, st.n ? [starsEl(st.avg), h("span", { class: "meta" }, fmtAvg(st.avg) + " (" + num(st.n) + ")")] : h("span", { class: "meta" }, "☆☆☆☆☆ " + t("no_stars"))));
 }
 
 /* ---------- Entdecken ---------- */
@@ -247,6 +262,8 @@ function renderFilters() {
     onclick: () => { S.cat = k.id; renderFilters(); renderPlaces(); } }, k.l ? tx(k.l) : t("all"))));
   const ds = $("#distSel");
   put(ds, h("option", { value: "" }, t("all_dist")), DISTS.map(d => h("option", { value: d }, distLabel(d)))); ds.value = S.dist;
+  const ss = $("#sortSel");
+  put(ss, ["rec", "value", "rating", "cheap"].map(m => h("option", { value: m }, t("so_" + m)))); ss.value = S.sort;
   $("#addBtn").textContent = role() === "anbieter" ? t("add_shop") : t("add_place");
 }
 function renderCatHint() {
@@ -262,7 +279,7 @@ function renderPlaces() {
   const q = S.q.trim().toLowerCase();
   let arr = S.places.filter(p => (S.cat === "all" || catId(p.cat) === S.cat) && (!S.dist || p.dist === S.dist) && (!S.onlyFav || S.favs.has(p.id)) && (!S.onlyOk || p.status === "ok") &&
     (!q || [p.name, p.dist, catLabel(p.cat), pDescr(p), ...items(p).map(i => i.n)].join(" ").toLowerCase().includes(q)));
-  sortPlaces(arr);
+  sortBy(arr, S.sort);
   if (!arr.length) {
     const any = S.places.length;
     put(box, h("div", { class: "card" }, h("h3", null, S.onlyFav ? t("e_fav_t") : any ? t("e_none_t") : t("e_zero_t")),
@@ -309,9 +326,11 @@ async function renderDetail() {
   const fav = S.favs.has(id);
   put($("#dyn"),
     h("div", null, h("h2", { dir: "auto" }, str(p.name, 80)), h("div", { class: "meta" }, catLabel(p.cat) + " · " + distLabel(p.dist) + (p.addr ? " · " + str(p.addr, 160) : ""))),
-    h("div", { class: "row" }, badges(p), h("span", { class: "pill kind" }, t("k_" + (p.kind || "tipp"))), levelEl(inf.level), h("span", { class: "meta" }, t("views", { n: num(st.views) }))),
-    h("div", { class: "row" }, st.n ? [starsEl(st.avg), h("span", { class: "meta" }, t("avg_of", { a: fmtAvg(st.avg), n: num(st.n) }))] : h("span", { class: "meta" }, t("no_rating")),
-      vendor && (st.kept + st.broke) ? h("span", { class: "meta" }, "· " + t("kept_of", { k: num(st.kept), n: num(st.kept + st.broke) })) : null),
+    h("div", { class: "row" }, badges(p), h("span", { class: "pill kind" }, t("k_" + (p.kind || "tipp"))), h("span", { class: "meta" }, t("views", { n: num(st.views) }))),
+    h("div", null, h("p", { class: "meta" }, t("pl_t")), h("div", { class: "plbox" },
+      h("div", null, h("span", { class: "meta" }, t("price_l")), levelEl(lvl(p)) || h("span", { class: "meta" }, "–")),
+      h("div", null, h("span", { class: "meta" }, t("rating_l")), st.n ? [starsEl(st.avg), h("span", { class: "meta" }, t("avg_of", { a: fmtAvg(st.avg), n: num(st.n) }))] : h("span", { class: "meta" }, t("no_rating")),
+        vendor && (st.kept + st.broke) ? h("span", { class: "meta" }, t("kept_of", { k: num(st.kept), n: num(st.kept + st.broke) })) : null))),
     pDescr(p) ? h("p", { dir: "auto" }, pDescr(p)) : null,
     pTip(p) ? h("div", { class: "hint" }, h("h3", null, t("tip")), h("p", null, pTip(p))) : null,
     cur ? h("p", { class: "muted" }, t("cur_note") + " ", okUrl(inf.src) ? h("a", { href: inf.src, target: "_blank", rel: "noopener" }, t("source")) : null) : null,
@@ -451,15 +470,20 @@ function openForm(editId) {
     h("input", { type: "number", id: "fItP" + rc, min: "1", step: "1", inputmode: "numeric", placeholder: "₺", "aria-label": "₺", value: pr || "" }),
     h("button", { type: "button", class: "btn sm", "aria-label": "×", onclick: () => row.remove() }, "×")); rows.append(row); };
   (ex ? items(ex) : []).forEach(i => addRow(i.n, i.p)); if (!rows.children.length) { addRow(); addRow(); }
+  let level = ex ? lvl(ex) : 0;
+  const lvPick = h("div", { class: "lvpick", role: "group", "aria-label": t("f_level") });
+  const drawLv = () => put(lvPick, [1, 2, 3, 4].map(l => h("button", { type: "button", class: "chip" + (level === l ? " on" : ""), "aria-pressed": String(level === l), onclick: () => { level = l; drawLv(); } }, "₺".repeat(l) + " " + t("lv" + l))));
+  drawLv();
   const agree = h("input", { type: "checkbox", id: "fAgree" }); if (ex) agree.checked = true;
   const btn = h("button", { class: "btn pri", type: "submit" }, ex ? t("save") : t("publish"));
   showSheet(h("form", { style: "display:flex;flex-direction:column;gap:12px", onsubmit: async e => {
       e.preventDefault();
       const nm = name.value.trim(); if (nm.length < 2) { toast(t("f_e_name")); return; }
       const its = [...rows.children].map(r => ({ n: r.children[0].value.trim().slice(0, 60), p: Math.round(parseFloat(r.children[1].value)) })).filter(i => i.n && i.p > 0);
+      if (!level) { toast(t("f_e_level")); return; }
       if (vendor && !its.length) { toast(t("f_e_items")); return; }
       if (vendor && !agree.checked) { toast(t("f_e_agree")); return; }
-      const doc = { name: nm, cat: cat.value, dist: dist.value, addr: addr.value.trim(), descr: desc.value.trim(), kind: vendor ? "anbieter" : "tipp", items: its };
+      const doc = { name: nm, cat: cat.value, dist: dist.value, addr: addr.value.trim(), descr: desc.value.trim(), kind: vendor ? "anbieter" : "tipp", items: its, level };
       btn.disabled = true;
       try { await store.savePlace(doc, editId); closeSheet(); toast(t("f_ok")); loadPlaces(); } catch (er) { toast(errMsg(er)); btn.disabled = false; }
     } },
@@ -467,6 +491,7 @@ function openForm(editId) {
     h("p", { class: "muted" }, vendor ? t("f_note_shop") : t("f_note_place")),
     h("label", null, vendor ? t("f_name_shop") : t("f_name"), name),
     h("div", { class: "row" }, h("label", { class: "grow" }, t("f_cat"), cat), h("label", { class: "grow" }, t("f_dist"), dist)),
+    h("div", { style: "display:flex;flex-direction:column;gap:6px" }, h("h3", null, t("f_level")), lvPick),
     h("label", null, t("f_addr"), addr), h("label", null, vendor ? t("f_desc_shop") : t("f_desc"), desc),
     h("div", { style: "display:flex;flex-direction:column;gap:6px" }, h("h3", null, vendor ? t("f_items_shop") : t("f_items")), rows,
       h("button", { type: "button", class: "btn sm", style: "align-self:flex-start", onclick: () => addRow() }, t("f_row"))),
@@ -628,6 +653,7 @@ function route() {
 window.addEventListener("hashchange", route);
 $("#q").addEventListener("input", e => { S.q = e.target.value; renderPlaces(); });
 $("#distSel").addEventListener("change", e => { S.dist = e.target.value; renderPlaces(); });
+$("#sortSel").addEventListener("change", e => { S.sort = e.target.value; renderPlaces(); });
 $("#addBtn").addEventListener("click", () => openForm());
 $("#favChip").addEventListener("click", e => { S.onlyFav = !S.onlyFav; e.currentTarget.setAttribute("aria-pressed", String(S.onlyFav)); renderPlaces(); });
 $("#trustChip").addEventListener("click", e => { S.onlyOk = !S.onlyOk; e.currentTarget.setAttribute("aria-pressed", String(S.onlyOk)); renderPlaces(); });

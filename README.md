@@ -8,6 +8,7 @@ Web-App für Touristen in Istanbul: Orte mit fairen Preisen finden, Sterne verge
 - **Preis-Check:** „Ist das fair?“ für Getränke, Essen, Shisha, Taxi und Nahverkehr
 - **Stars:** vom Admin ausgewählte Empfehlungen in einem eigenen Bereich
 - **Merkliste** und **App weiterempfehlen**
+- **Preis-Leistung:** in jeder Karte links das Preisniveau (₺ bis ₺₺₺₺), rechts die Sterne; Sortierung nach Empfohlen, Preis-Leistung, Bewertung oder Preis
 - **Orte:** Tourist-Tipps, angemeldete Anbieter und recherchierte Orte; Stars und geprüfte Orte stehen oben
 - **Bewertungen:** 1–5 Sterne, Text, Foto, bei Anbietern „Preis eingehalten“ oder „Mehr verlangt“
 - **Öffentliche Aufrufe** pro Eintrag

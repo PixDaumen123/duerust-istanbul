@@ -8,6 +8,7 @@ window.DUERUST_I18N = {
   ],
   t: {
     de: {
+      sort_l: "Sortieren", so_rec: "Empfohlen", so_value: "Preis-Leistung", so_rating: "Beste Bewertung", so_cheap: "Günstigste zuerst", pl_t: "Preis-Leistung", price_l: "Preis", rating_l: "Bewertung", no_stars: "noch keine Sterne", f_level: "Preisniveau", f_e_level: "Bitte das Preisniveau wählen.",
       sub: "Istanbul · faire Preise, sichere Orte", demo: "Testphase: Was du einträgst, bleibt vorerst nur auf diesem Gerät.",
       nav_orte: "Entdecken", nav_stars: "Stars", nav_check: "Preis-Check", nav_chat: "Chat", nav_profil: "Ich", lang: "Sprache",
       search: "Ort, Viertel oder Produkt suchen", add_place: "+ Ort", add_shop: "+ Geschäft", all: "Alle", all_dist: "Alle Viertel", other_dist: "Anderes Viertel",
@@ -55,6 +56,7 @@ window.DUERUST_I18N = {
       need_login: "Bitte zuerst anmelden.", e_rls: "Das darfst du nicht. Bist du angemeldet?", e_rate: "Zu viele Versuche. Bitte später erneut.", e_quota: "Speicher voll.", e_gen: "Das hat nicht geklappt. Bitte erneut versuchen."
     },
     en: {
+      sort_l: "Sort", so_rec: "Recommended", so_value: "Value for money", so_rating: "Best rated", so_cheap: "Cheapest first", pl_t: "Value for money", price_l: "Price", rating_l: "Rating", no_stars: "no stars yet", f_level: "Price level", f_e_level: "Please choose the price level.",
       sub: "Istanbul · fair prices, safe places", demo: "Test phase: what you enter stays on this device for now.",
       nav_orte: "Explore", nav_stars: "Stars", nav_check: "Price check", nav_chat: "Chat", nav_profil: "Me", lang: "Language",
       search: "Search place, district or product", add_place: "+ Place", add_shop: "+ Shop", all: "All", all_dist: "All districts", other_dist: "Other district",
@@ -102,6 +104,7 @@ window.DUERUST_I18N = {
       need_login: "Please sign in first.", e_rls: "You're not allowed to do that. Are you signed in?", e_rate: "Too many attempts. Please try again later.", e_quota: "Storage full.", e_gen: "That didn't work. Please try again."
     },
     ru: {
+      sort_l: "Сортировка", so_rec: "Рекомендуемые", so_value: "Цена–качество", so_rating: "Лучшие оценки", so_cheap: "Сначала дешёвые", pl_t: "Цена–качество", price_l: "Цена", rating_l: "Оценка", no_stars: "оценок пока нет", f_level: "Уровень цен", f_e_level: "Выберите уровень цен.",
       sub: "Стамбул · честные цены, надёжные места", demo: "Тестовый режим: ваши записи пока сохраняются только на этом устройстве.",
       nav_orte: "Обзор", nav_stars: "Звёзды", nav_check: "Проверка цен", nav_chat: "Чат", nav_profil: "Я", lang: "Язык",
       search: "Место, район или товар", add_place: "+ Место", add_shop: "+ Магазин", all: "Все", all_dist: "Все районы", other_dist: "Другой район",
@@ -149,6 +152,7 @@ window.DUERUST_I18N = {
       need_login: "Сначала войдите.", e_rls: "Это действие недоступно. Вы вошли?", e_rate: "Слишком много попыток. Попробуйте позже.", e_quota: "Хранилище заполнено.", e_gen: "Не получилось. Попробуйте ещё раз."
     },
     tr: {
+      sort_l: "Sırala", so_rec: "Önerilen", so_value: "Fiyat-performans", so_rating: "En yüksek puan", so_cheap: "Önce en ucuz", pl_t: "Fiyat-performans", price_l: "Fiyat", rating_l: "Puan", no_stars: "henüz puan yok", f_level: "Fiyat seviyesi", f_e_level: "Lütfen fiyat seviyesini seçin.",
       sub: "İstanbul · dürüst fiyatlar, güvenilir yerler", demo: "Test aşaması: girdikleriniz şimdilik yalnızca bu cihazda kalır.",
       nav_orte: "Keşfet", nav_stars: "Yıldızlar", nav_check: "Fiyat kontrol", nav_chat: "Sohbet", nav_profil: "Ben", lang: "Dil",
       search: "Yer, semt veya ürün ara", add_place: "+ Yer", add_shop: "+ Dükkân", all: "Tümü", all_dist: "Tüm semtler", other_dist: "Başka semt",
@@ -196,6 +200,7 @@ window.DUERUST_I18N = {
       need_login: "Lütfen önce giriş yapın.", e_rls: "Buna izniniz yok. Giriş yaptınız mı?", e_rate: "Çok fazla deneme. Lütfen sonra tekrar deneyin.", e_quota: "Depolama dolu.", e_gen: "Olmadı. Lütfen tekrar deneyin."
     },
     fa: {
+      sort_l: "مرتب‌سازی", so_rec: "پیشنهادی", so_value: "ارزش در برابر قیمت", so_rating: "بهترین امتیاز", so_cheap: "ارزان‌ترین اول", pl_t: "ارزش در برابر قیمت", price_l: "قیمت", rating_l: "امتیاز", no_stars: "هنوز امتیازی نیست", f_level: "سطح قیمت", f_e_level: "لطفاً سطح قیمت را انتخاب کنید.",
       sub: "استانبول · قیمت منصفانه، جاهای مطمئن", demo: "مرحله آزمایشی: آنچه وارد می‌کنید فعلاً فقط روی همین دستگاه می‌ماند.",
       nav_orte: "کشف", nav_stars: "ستاره‌ها", nav_check: "بررسی قیمت", nav_chat: "گفتگو", nav_profil: "من", lang: "زبان",
       search: "جستجوی مکان، محله یا کالا", add_place: "+ مکان", add_shop: "+ مغازه", all: "همه", all_dist: "همه محله‌ها", other_dist: "محله دیگر",
@@ -243,6 +248,7 @@ window.DUERUST_I18N = {
       need_login: "لطفاً اول وارد شوید.", e_rls: "اجازه این کار را ندارید. وارد شده‌اید؟", e_rate: "تلاش‌ها زیاد بود. بعداً دوباره امتحان کنید.", e_quota: "فضای ذخیره پر است.", e_gen: "انجام نشد. دوباره امتحان کنید."
     },
     bg: {
+      sort_l: "Подреди", so_rec: "Препоръчани", so_value: "Цена–качество", so_rating: "Най-добра оценка", so_cheap: "Първо най-евтините", pl_t: "Цена–качество", price_l: "Цена", rating_l: "Оценка", no_stars: "още няма звезди", f_level: "Ценово ниво", f_e_level: "Моля, изберете ценово ниво.",
       sub: "Истанбул · честни цени, сигурни места", demo: "Тестов режим: въведеното засега остава само на това устройство.",
       nav_orte: "Открий", nav_stars: "Звезди", nav_check: "Проверка на цени", nav_chat: "Чат", nav_profil: "Аз", lang: "Език",
       search: "Търси място, квартал или продукт", add_place: "+ Място", add_shop: "+ Магазин", all: "Всички", all_dist: "Всички квартали", other_dist: "Друг квартал",
