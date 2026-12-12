@@ -1,5 +1,5 @@
 "use strict";
-/* Dürüst Istanbul – App-Logik.
+/* Dürüst – App-Logik.
    Speicher: SupaStore (Supabase, wenn config.js ausgefüllt) oder DemoStore (nur dieses Gerät).
    Texte: i18n.js. Recherchierte Inhalte: data.js.
    Ob ein Ort geprüft ist oder ein Star, entscheidet allein der Admin. */
@@ -8,7 +8,8 @@ const DATA = window.DUERUST_DATA, I18N = window.DUERUST_I18N;
 const CATS = DATA.categories, DISTS = DATA.districts.concat(["other"]);
 const CFG = window.DUERUST_CONFIG || {};
 const LIVE = !!(CFG.supabaseUrl && CFG.supabaseKey && window.supabase);
-const PHOTO_PREFIX = LIVE ? CFG.supabaseUrl.replace(/\/$/, "") + "/storage/v1/object/public/ist-photos/" : "data:image/jpeg;base64,";
+const BUCKET = "duerust-photos";
+let PHOTO_PREFIX = LIVE ? CFG.supabaseUrl.replace(/\/$/, "") + "/storage/v1/object/public/" + BUCKET + "/" : "data:image/jpeg;base64,";
 const LEGACY_CAT = { "Bars & Rooftops": "bars", "Shisha (Nargile)": "shisha", "Essen & Trinken": "food", "Café & Tee": "cafe", "Basar & Souvenirs": "bazaar",
   "Gewürze & Süßes": "sweets", "Teppich & Leder": "carpet", "Schmuck": "jewelry", "Hamam & Friseur": "hamam", "Taxi & Transfer": "taxi", "Sonstiges": "other" };
 
@@ -62,52 +63,53 @@ function applyStatic() {
 
 /* ---------- Supabase-Speicher ---------- */
 function SupaStore() {
-  const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
+  const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { db: { schema: CFG.schema || "duerust" } });
   let user = null;
   const chk = r => { if (r.error) throw r.error; return r.data; };
   return {
     live: true,
+    async probe() { chk(await sb.from("places").select("id").limit(1)); },
     async init(onAuth) {
       const { data } = await sb.auth.getSession();
       user = data.session ? data.session.user : null;
       sb.auth.onAuthStateChange((_e, s) => { const u = s ? s.user : null; if ((u && u.id) !== (user && user.id)) { user = u; onAuth(); } });
     },
     uid: () => user ? user.id : null,
-    async isAdmin() { if (!user) return false; const r = await sb.rpc("ist_am_admin"); return r.data === true; },
-    async adminSet(id, status, star) { chk(await sb.rpc("ist_admin_set", { p_place: id, p_status: status, p_star: star })); },
+    async isAdmin() { if (!user) return false; const r = await sb.rpc("am_admin"); return r.data === true; },
+    async adminSet(id, status, star) { chk(await sb.rpc("admin_set", { p_place: id, p_status: status, p_star: star })); },
     async signIn(email) { chk(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } })); },
     async signOut() { await sb.auth.signOut(); user = null; },
     async profile() {
       if (!user) return null;
-      const got = chk(await sb.from("ist_profiles").select("*").eq("id", user.id).maybeSingle());
+      const got = chk(await sb.from("profiles").select("*").eq("id", user.id).maybeSingle());
       if (got) return got;
       const p = { id: user.id, name: (user.email || "Tourist").split("@")[0].slice(0, 40) || "Tourist", role: "tourist" };
-      return chk(await sb.from("ist_profiles").insert(p).select().single());
+      return chk(await sb.from("profiles").insert(p).select().single());
     },
-    async saveProfile(p) { chk(await sb.from("ist_profiles").update({ name: p.name, role: p.role }).eq("id", user.id)); },
-    async names(ids) { if (!ids.length) return {}; const d = chk(await sb.from("ist_profiles").select("id,name").in("id", ids)); return Object.fromEntries(d.map(r => [r.id, r.name])); },
+    async saveProfile(p) { chk(await sb.from("profiles").update({ name: p.name, role: p.role }).eq("id", user.id)); },
+    async names(ids) { if (!ids.length) return {}; const d = chk(await sb.from("profiles").select("id,name").in("id", ids)); return Object.fromEntries(d.map(r => [r.id, r.name])); },
     async places() {
-      const [p, s] = await Promise.all([sb.from("ist_places").select("*").order("created_at", { ascending: false }).limit(500), sb.rpc("ist_place_stats")]);
+      const [p, s] = await Promise.all([sb.from("places").select("*").order("created_at", { ascending: false }).limit(500), sb.rpc("place_stats")]);
       const list = chk(p), st = Object.fromEntries((s.data || []).map(r => [r.place_id, r]));
       return list.map(x => Object.assign(x, { st: normStats(st[x.id]) }));
     },
-    async ratings(pid) { return chk(await sb.from("ist_ratings").select("*").eq("place_id", pid).order("created_at", { ascending: false })); },
-    async myRatingsCount() { if (!user) return 0; const r = await sb.from("ist_ratings").select("place_id", { count: "exact", head: true }).eq("user_id", user.id); return r.count || 0; },
+    async ratings(pid) { return chk(await sb.from("ratings").select("*").eq("place_id", pid).order("created_at", { ascending: false })); },
+    async myRatingsCount() { if (!user) return 0; const r = await sb.from("ratings").select("place_id", { count: "exact", head: true }).eq("user_id", user.id); return r.count || 0; },
     async savePlace(doc, id) {
-      if (id) { const d = Object.assign({}, doc, { updated_at: new Date().toISOString() }); delete d.kind; chk(await sb.from("ist_places").update(d).eq("id", id)); }
-      else chk(await sb.from("ist_places").insert(doc));
+      if (id) { const d = Object.assign({}, doc, { updated_at: new Date().toISOString() }); delete d.kind; chk(await sb.from("places").update(d).eq("id", id)); }
+      else chk(await sb.from("places").insert(doc));
     },
-    async deletePlace(id) { chk(await sb.from("ist_places").delete().eq("id", id)); },
-    async rate(pid, r) { chk(await sb.from("ist_ratings").upsert(Object.assign({ place_id: pid, user_id: user.id }, r))); },
-    async view(pid) { try { await sb.rpc("ist_track_view", { p_place: pid, p_visitor: visitorId() }); } catch (e) {} },
-    async messages() { return chk(await sb.from("ist_messages").select("*").order("id", { ascending: false }).limit(100)).reverse(); },
-    onMessages(cb) { sb.channel("ist-chat").on("postgres_changes", { event: "*", schema: "public", table: "ist_messages" }, () => cb()).subscribe(); },
-    async send(body, photo) { const m = { body }; if (photo) m.photo = photo; chk(await sb.from("ist_messages").insert(m)); },
-    async delMessage(id) { chk(await sb.from("ist_messages").delete().eq("id", id)); },
+    async deletePlace(id) { chk(await sb.from("places").delete().eq("id", id)); },
+    async rate(pid, r) { chk(await sb.from("ratings").upsert(Object.assign({ place_id: pid, user_id: user.id }, r))); },
+    async view(pid) { try { await sb.rpc("track_view", { p_place: pid, p_visitor: visitorId() }); } catch (e) {} },
+    async messages() { return chk(await sb.from("messages").select("*").order("id", { ascending: false }).limit(100)).reverse(); },
+    onMessages(cb) { sb.channel("duerust-chat").on("postgres_changes", { event: "*", schema: CFG.schema || "duerust", table: "messages" }, () => cb()).subscribe(); },
+    async send(body, photo) { const m = { body }; if (photo) m.photo = photo; chk(await sb.from("messages").insert(m)); },
+    async delMessage(id) { chk(await sb.from("messages").delete().eq("id", id)); },
     async upload(blob) {
       const path = user.id + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
-      chk(await sb.storage.from("ist-photos").upload(path, blob, { contentType: "image/jpeg" }));
-      return sb.storage.from("ist-photos").getPublicUrl(path).data.publicUrl;
+      chk(await sb.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg" }));
+      return sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
     }
   };
 }
@@ -176,7 +178,7 @@ function DemoStore() {
   };
 }
 
-const store = LIVE ? SupaStore() : DemoStore();
+let store = LIVE ? SupaStore() : DemoStore();
 
 /* ---------- Zustand ---------- */
 const S = { places: [], loaded: false, chat: [], chatLoaded: false, me: null, admin: false, names: {}, cat: "all", dist: "", sort: "rec", q: "", onlyFav: false, onlyOk: false,
@@ -330,7 +332,7 @@ async function renderDetail() {
     h("div", null, h("p", { class: "meta" }, t("pl_t")), h("div", { class: "plbox" },
       h("div", null, h("span", { class: "meta" }, t("price_l")), levelEl(lvl(p)) || h("span", { class: "meta" }, "–")),
       h("div", null, h("span", { class: "meta" }, t("rating_l")), st.n ? [starsEl(st.avg), h("span", { class: "meta" }, t("avg_of", { a: fmtAvg(st.avg), n: num(st.n) }))] : h("span", { class: "meta" }, t("no_rating")),
-        vendor && (st.kept + st.broke) ? h("span", { class: "meta" }, t("kept_of", { k: num(st.kept), n: num(st.kept + st.broke) })) : null))),
+        S.admin && vendor && (st.kept + st.broke) ? h("span", { class: "meta" }, t("kept_of", { k: num(st.kept), n: num(st.kept + st.broke) })) : vendor && st.kept ? h("span", { class: "pill good" }, t("kept") + " · " + num(st.kept)) : null))),
     pDescr(p) ? h("p", { dir: "auto" }, pDescr(p)) : null,
     pTip(p) ? h("div", { class: "hint" }, h("h3", null, t("tip")), h("p", null, pTip(p))) : null,
     cur ? h("p", { class: "muted" }, t("cur_note") + " ", okUrl(inf.src) ? h("a", { href: inf.src, target: "_blank", rel: "noopener" }, t("source")) : null) : null,
@@ -351,7 +353,7 @@ async function renderDetail() {
     h("div", { style: "display:flex;flex-direction:column;gap:10px" }, h("h3", null, t("exp")),
       rs.length ? rs.map(r => h("div", { class: "rev" },
         h("div", { class: "row" }, starsEl(r.stars), h("span", { class: "meta" }, nameEl(r.user_id)),
-          r.kept === true ? h("span", { class: "pill good" }, t("kept")) : r.kept === false ? h("span", { class: "pill bad" }, t("broke")) : null),
+          r.kept === true ? h("span", { class: "pill good" }, t("kept")) : r.kept === false && S.admin ? h("span", { class: "pill bad" }, t("broke")) : null),
         r.body ? h("p", { dir: "auto" }, str(r.body, 600)) : null,
         okPhoto(r.photo) ? h("img", { src: r.photo, alt: "", loading: "lazy" }) : null)) : h("p", { class: "muted" }, t("no_exp"))));
   fillNames($("#dyn"));
@@ -661,6 +663,11 @@ $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeS
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 
 async function boot() {
+  /* Live-Modus nur, wenn die Datenbank antwortet; sonst weiter im Demo-Modus */
+  if (store.live) {
+    try { await store.probe(); }
+    catch (e) { console.warn("Dürüst: Live-Datenbank nicht erreichbar, Demo-Modus aktiv.", e && (e.code || e.message)); store = DemoStore(); PHOTO_PREFIX = "data:image/jpeg;base64,"; }
+  }
   setupLang(); renderAll(); route();
   try { await store.init(afterAuth); } catch (e) {}
   await afterAuth();

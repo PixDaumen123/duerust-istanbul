@@ -1,4 +1,4 @@
-# Dürüst Istanbul
+# Dürüst
 
 Web-App für Touristen in Istanbul: Orte mit fairen Preisen finden, Sterne vergeben, im öffentlichen Chat schreiben und Empfehlungen als Bild teilen. Anbieter können ihr Geschäft anmelden und verbindliche Preise veröffentlichen.
 
@@ -10,7 +10,7 @@ Web-App für Touristen in Istanbul: Orte mit fairen Preisen finden, Sterne verge
 - **Merkliste** und **App weiterempfehlen**
 - **Preis-Leistung:** in jeder Karte links das Preisniveau (₺ bis ₺₺₺₺), rechts die Sterne; Sortierung nach Empfohlen, Preis-Leistung, Bewertung oder Preis
 - **Orte:** Tourist-Tipps, angemeldete Anbieter und recherchierte Orte; Stars und geprüfte Orte stehen oben
-- **Bewertungen:** 1–5 Sterne, Text, Foto, bei Anbietern „Preis eingehalten“ oder „Mehr verlangt“
+- **Bewertungen:** 1–5 Sterne, Text, Foto, bei Anbietern „Preis eingehalten“ oder „Mehr verlangt“. „Mehr verlangt“ sieht nur der Admin (Positivliste statt Pranger).
 - **Öffentliche Aufrufe** pro Eintrag
 - **Als Bild teilen:** erzeugt ein Empfehlungsbild (1080×1350) für WhatsApp und Instagram, mit Link direkt zum Eintrag
 - **Touristen-Chat** mit Fotos, live
@@ -23,17 +23,20 @@ Deutsch, English, Русский, Türkçe, فارسی (von rechts nach links), 
 ## Vertrauen und Stars (nur Admin)
 - Ob ein Ort **geprüft** oder mit **Vorsicht** markiert ist und ob er ein **Star** ist, entscheidet allein der Admin. Sterne von Touristen ändern daran nichts.
 - Im Demo-Modus ist jeder Nutzer Admin, damit man es ausprobieren kann.
-- Live: Admin per SQL eintragen: `insert into public.ist_admins (user_id) values ('<UUID>');` (UUID unter *Authentication → Users*). Danach erscheint beim Admin in jedem Ort der Admin-Kasten. Admins können auch Einträge und Chat-Nachrichten löschen.
+- Live: Admin per SQL eintragen: `insert into duerust.admins (user_id) values ('<UUID>');` (UUID unter *Authentication → Users*). Danach erscheint beim Admin in jedem Ort der Admin-Kasten. Admins können auch Einträge und Chat-Nachrichten löschen.
 
 ## Betriebsarten
-- **Demo-Modus** (Standard): `config.js` ist leer. Alle Daten bleiben im Browser des jeweiligen Geräts.
-- **Live-Modus:** `config.js` enthält Supabase-URL und Publishable/Anon-Key. Dann teilen sich alle Nutzer dieselben Daten.
+- **Live-Modus** (aktiv seit 12.12.2026): Supabase „Projekt A“, eigenes Schema `duerust`. Alle Nutzer teilen dieselben Daten.
+- **Demo-Modus:** Wenn `config.js` leer ist oder die Datenbank nicht antwortet, startet die App automatisch im Demo-Modus. Alle Daten bleiben dann im Browser des jeweiligen Geräts.
 
-## Live schalten (später)
-1. Supabase-Projekt wählen (eigenes oder ein bestehendes; alle Tabellen tragen das Präfix `ist_`).
-2. `supabase/schema.sql` und danach `supabase/seed.sql` im SQL-Editor ausführen.
-3. Unter *Authentication → URL Configuration* die GitHub-Pages-Adresse als Site URL bzw. Redirect URL eintragen.
-4. URL und Publishable-Key in `config.js` eintragen, committen.
+## Datenbank (Projekt A, Schema `duerust`)
+- Tabellen: `admins`, `profiles`, `places`, `ratings`, `views`, `messages`; Funktionen `am_admin`, `admin_set`, `track_view`, `place_stats`.
+- Fotos im öffentlichen Bucket `duerust-photos`, Chat live über Realtime.
+- Eingetragen in `verwaltung.apps`.
+- Neu aufsetzen: `supabase/schema.sql`, danach `supabase/seed.sql` im SQL-Editor ausführen.
+- Voraussetzungen im Supabase-Dashboard:
+  1. *Settings → Data API → Exposed schemas*: `duerust` hinzufügen.
+  2. *Authentication → URL Configuration → Redirect URLs*: `https://pixdaumen123.github.io/duerust-istanbul/` eintragen.
 
 Hinweis: Der eingebaute E-Mail-Versand von Supabase schafft nur wenige Anmelde-Mails pro Stunde. Für echten Betrieb einen eigenen SMTP-Dienst eintragen.
 
