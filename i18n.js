@@ -53,7 +53,7 @@ window.DUERUST_I18N = {
       tr_t: "So entsteht Vertrauen", tr1: "Ob ein Ort als geprüft gilt, entscheidet allein das dürüst-Team.", tr2: "Stars sind unsere persönlichen Empfehlungen.", tr3: "Sterne von Touristen zeigen Erfahrungen, sie sind kein Prüfsiegel.",
       logout: "Abmelden", li_t: "Anmelden", li_d: "Zum Lesen brauchst du kein Konto. Zum Empfehlen, Bewerten und Chatten schon.", li_mail: "E-Mail", li_send: "Anmelde-Link schicken", li_note: "Kein Passwort nötig. Deine E-Mail wird nicht angezeigt.",
       li_sent_t: "Schau in dein Postfach", li_sent: "Wir haben dir einen Link an {m} geschickt.", loading: "Lade …", load_err: "Laden fehlgeschlagen. Prüfe die Verbindung.",
-      need_login: "Bitte zuerst anmelden.", e_rls: "Das darfst du nicht. Bist du angemeldet?", e_rate: "Zu viele Versuche. Bitte später erneut.", e_quota: "Speicher voll.", e_gen: "Das hat nicht geklappt. Bitte erneut versuchen."
+      need_login: "Bitte zuerst anmelden.", e_rls: "Das darfst du nicht. Bist du angemeldet?", e_rate: "Zu viele Versuche. Bitte später erneut.", e_quota: "Speicher voll.", e_gen: "Das hat nicht geklappt. Bitte erneut versuchen.", anon_note: "Kein Konto nötig: Dieses Handy ist automatisch angemeldet. Bewertungen und Chat erscheinen unter deinem Namen oben.", adm_code_t: "Admin", adm_code_l: "Admin-Code", adm_code_btn: "Freischalten", adm_code_ok: "Admin-Rechte sind aktiv.", adm_code_bad: "Der Code stimmt nicht.", e_many: "Zu viele Einträge in kurzer Zeit. Bitte kurz warten.", imp: "Impressum und Datenschutz"
     },
     en: {
       sort_l: "Sort", so_rec: "Recommended", so_value: "Value for money", so_rating: "Best rated", so_cheap: "Cheapest first", pl_t: "Value for money", price_l: "Price", rating_l: "Rating", no_stars: "no stars yet", f_level: "Price level", f_e_level: "Please choose the price level.",
@@ -101,7 +101,7 @@ window.DUERUST_I18N = {
       tr_t: "How trust works", tr1: "Only the dürüst team decides whether a place is verified.", tr2: "Stars are our personal recommendations.", tr3: "Tourist ratings show experiences; they are not a seal of approval.",
       logout: "Sign out", li_t: "Sign in", li_d: "You don't need an account to read. To recommend, rate and chat, you do.", li_mail: "Email", li_send: "Send sign-in link", li_note: "No password needed. Your email is never shown.",
       li_sent_t: "Check your inbox", li_sent: "We sent a link to {m}.", loading: "Loading …", load_err: "Loading failed. Check your connection.",
-      need_login: "Please sign in first.", e_rls: "You're not allowed to do that. Are you signed in?", e_rate: "Too many attempts. Please try again later.", e_quota: "Storage full.", e_gen: "That didn't work. Please try again."
+      need_login: "Please sign in first.", e_rls: "You're not allowed to do that. Are you signed in?", e_rate: "Too many attempts. Please try again later.", e_quota: "Storage full.", e_gen: "That didn't work. Please try again.", anon_note: "No account needed: this phone is signed in automatically. Ratings and chat appear under your name above.", adm_code_t: "Admin", adm_code_l: "Admin code", adm_code_btn: "Unlock", adm_code_ok: "Admin rights are active.", adm_code_bad: "Wrong code.", e_many: "Too many entries in a short time. Please wait a moment.", imp: "Legal notice and privacy"
     },
     ru: {
       sort_l: "Сортировка", so_rec: "Рекомендуемые", so_value: "Цена–качество", so_rating: "Лучшие оценки", so_cheap: "Сначала дешёвые", pl_t: "Цена–качество", price_l: "Цена", rating_l: "Оценка", no_stars: "оценок пока нет", f_level: "Уровень цен", f_e_level: "Выберите уровень цен.",
@@ -149,7 +149,7 @@ window.DUERUST_I18N = {
       tr_t: "Как работает доверие", tr1: "Проверено ли место, решает только команда dürüst.", tr2: "Звёзды — наши личные рекомендации.", tr3: "Оценки туристов показывают опыт, но не являются знаком проверки.",
       logout: "Выйти", li_t: "Вход", li_d: "Читать можно без аккаунта. Чтобы рекомендовать, оценивать и писать в чат — нужен вход.", li_mail: "E-mail", li_send: "Отправить ссылку для входа", li_note: "Пароль не нужен. Ваш e-mail не показывается.",
       li_sent_t: "Проверьте почту", li_sent: "Мы отправили ссылку на {m}.", loading: "Загрузка …", load_err: "Ошибка загрузки. Проверьте соединение.",
-      need_login: "Сначала войдите.", e_rls: "Это действие недоступно. Вы вошли?", e_rate: "Слишком много попыток. Попробуйте позже.", e_quota: "Хранилище заполнено.", e_gen: "Не получилось. Попробуйте ещё раз."
+      need_login: "Сначала войдите.", e_rls: "Это действие недоступно. Вы вошли?", e_rate: "Слишком много попыток. Попробуйте позже.", e_quota: "Хранилище заполнено.", e_gen: "Не получилось. Попробуйте ещё раз.", anon_note: "Аккаунт не нужен: этот телефон входит автоматически. Оценки и сообщения появляются под вашим именем выше.", adm_code_t: "Админ", adm_code_l: "Код администратора", adm_code_btn: "Активировать", adm_code_ok: "Права администратора активны.", adm_code_bad: "Неверный код.", e_many: "Слишком много записей за короткое время. Подождите немного.", imp: "Выходные данные и конфиденциальность"
     },
     tr: {
       sort_l: "Sırala", so_rec: "Önerilen", so_value: "Fiyat-performans", so_rating: "En yüksek puan", so_cheap: "Önce en ucuz", pl_t: "Fiyat-performans", price_l: "Fiyat", rating_l: "Puan", no_stars: "henüz puan yok", f_level: "Fiyat seviyesi", f_e_level: "Lütfen fiyat seviyesini seçin.",
@@ -197,7 +197,7 @@ window.DUERUST_I18N = {
       tr_t: "Güven nasıl oluşur", tr1: "Bir yerin onaylı olup olmadığına yalnızca dürüst ekibi karar verir.", tr2: "Yıldızlar kişisel önerilerimizdir.", tr3: "Turist puanları deneyimi gösterir, onay mührü değildir.",
       logout: "Çıkış yap", li_t: "Giriş", li_d: "Okumak için hesap gerekmez. Önermek, değerlendirmek ve sohbet etmek için gerekir.", li_mail: "E-posta", li_send: "Giriş bağlantısı gönder", li_note: "Şifre gerekmez. E-postanız gösterilmez.",
       li_sent_t: "Gelen kutunuza bakın", li_sent: "{m} adresine bir bağlantı gönderdik.", loading: "Yükleniyor …", load_err: "Yüklenemedi. Bağlantınızı kontrol edin.",
-      need_login: "Lütfen önce giriş yapın.", e_rls: "Buna izniniz yok. Giriş yaptınız mı?", e_rate: "Çok fazla deneme. Lütfen sonra tekrar deneyin.", e_quota: "Depolama dolu.", e_gen: "Olmadı. Lütfen tekrar deneyin."
+      need_login: "Lütfen önce giriş yapın.", e_rls: "Buna izniniz yok. Giriş yaptınız mı?", e_rate: "Çok fazla deneme. Lütfen sonra tekrar deneyin.", e_quota: "Depolama dolu.", e_gen: "Olmadı. Lütfen tekrar deneyin.", anon_note: "Hesap gerekmez: Bu telefon otomatik olarak giriş yapar. Değerlendirmeler ve sohbet yukarıdaki adınla görünür.", adm_code_t: "Yönetici", adm_code_l: "Yönetici kodu", adm_code_btn: "Etkinleştir", adm_code_ok: "Yönetici hakları etkin.", adm_code_bad: "Kod yanlış.", e_many: "Kısa sürede çok fazla giriş. Lütfen biraz bekleyin.", imp: "Künye ve gizlilik"
     },
     fa: {
       sort_l: "مرتب‌سازی", so_rec: "پیشنهادی", so_value: "ارزش در برابر قیمت", so_rating: "بهترین امتیاز", so_cheap: "ارزان‌ترین اول", pl_t: "ارزش در برابر قیمت", price_l: "قیمت", rating_l: "امتیاز", no_stars: "هنوز امتیازی نیست", f_level: "سطح قیمت", f_e_level: "لطفاً سطح قیمت را انتخاب کنید.",
@@ -245,7 +245,7 @@ window.DUERUST_I18N = {
       tr_t: "اعتماد چگونه ساخته می‌شود", tr1: "تأیید یک مکان فقط با تیم dürüst است.", tr2: "ستاره‌ها پیشنهادهای شخصی ما هستند.", tr3: "امتیاز گردشگران تجربه را نشان می‌دهد، نه مهر تأیید.",
       logout: "خروج", li_t: "ورود", li_d: "برای خواندن حساب لازم نیست. برای پیشنهاد، امتیاز و گفتگو لازم است.", li_mail: "ایمیل", li_send: "ارسال لینک ورود", li_note: "رمز لازم نیست. ایمیل شما نمایش داده نمی‌شود.",
       li_sent_t: "صندوق ایمیل را ببینید", li_sent: "لینکی به {m} فرستادیم.", loading: "در حال بارگذاری …", load_err: "بارگذاری ناموفق بود. اتصال را بررسی کنید.",
-      need_login: "لطفاً اول وارد شوید.", e_rls: "اجازه این کار را ندارید. وارد شده‌اید؟", e_rate: "تلاش‌ها زیاد بود. بعداً دوباره امتحان کنید.", e_quota: "فضای ذخیره پر است.", e_gen: "انجام نشد. دوباره امتحان کنید."
+      need_login: "لطفاً اول وارد شوید.", e_rls: "اجازه این کار را ندارید. وارد شده‌اید؟", e_rate: "تلاش‌ها زیاد بود. بعداً دوباره امتحان کنید.", e_quota: "فضای ذخیره پر است.", e_gen: "انجام نشد. دوباره امتحان کنید.", anon_note: "نیازی به حساب نیست: این گوشی به‌طور خودکار وارد می‌شود. امتیازها و پیام‌ها با نام شما در بالا نمایش داده می‌شوند.", adm_code_t: "مدیر", adm_code_l: "کد مدیر", adm_code_btn: "فعال‌سازی", adm_code_ok: "دسترسی مدیر فعال است.", adm_code_bad: "کد اشتباه است.", e_many: "در زمان کوتاه ورودی زیادی ثبت شد. لطفاً کمی صبر کنید.", imp: "اطلاعات حقوقی و حریم خصوصی"
     },
     bg: {
       sort_l: "Подреди", so_rec: "Препоръчани", so_value: "Цена–качество", so_rating: "Най-добра оценка", so_cheap: "Първо най-евтините", pl_t: "Цена–качество", price_l: "Цена", rating_l: "Оценка", no_stars: "още няма звезди", f_level: "Ценово ниво", f_e_level: "Моля, изберете ценово ниво.",
@@ -293,7 +293,7 @@ window.DUERUST_I18N = {
       tr_t: "Как се гради доверие", tr1: "Дали едно място е проверено, решава само екипът на dürüst.", tr2: "Звездите са нашите лични препоръки.", tr3: "Оценките на туристите показват впечатления, не са печат за проверка.",
       logout: "Изход", li_t: "Вход", li_d: "За четене не ви трябва профил. За препоръки, оценки и чат – трябва.", li_mail: "Имейл", li_send: "Изпрати линк за вход", li_note: "Не е нужна парола. Имейлът ви не се показва.",
       li_sent_t: "Проверете пощата си", li_sent: "Изпратихме линк на {m}.", loading: "Зареждане …", load_err: "Зареждането не успя. Проверете връзката.",
-      need_login: "Моля, първо влезте.", e_rls: "Нямате право на това. Влезли ли сте?", e_rate: "Твърде много опити. Опитайте по-късно.", e_quota: "Хранилището е пълно.", e_gen: "Не се получи. Опитайте отново."
+      need_login: "Моля, първо влезте.", e_rls: "Нямате право на това. Влезли ли сте?", e_rate: "Твърде много опити. Опитайте по-късно.", e_quota: "Хранилището е пълно.", e_gen: "Не се получи. Опитайте отново.", anon_note: "Не е нужен акаунт: този телефон влиза автоматично. Оценките и чатът се показват с името ви по-горе.", adm_code_t: "Админ", adm_code_l: "Админ код", adm_code_btn: "Отключи", adm_code_ok: "Админ правата са активни.", adm_code_bad: "Грешен код.", e_many: "Твърде много записи за кратко време. Моля, изчакайте малко.", imp: "Правна информация и поверителност"
     }
   }
 };

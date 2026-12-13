@@ -61,53 +61,50 @@ function applyStatic() {
   document.querySelectorAll("[data-i18n-al]").forEach(e => { e.setAttribute("aria-label", t(e.dataset.i18nAl)); });
 }
 
-/* ---------- Supabase-Speicher ---------- */
+/* ---------- Supabase-Speicher ----------
+   Ohne Anmeldung: Jedes Gerät hat einen zufälligen Schlüssel (nur hier gespeichert).
+   Die Datenbank kennt nur seinen Hash. Alle Zugriffe laufen über public.duerust_*. */
+function deviceKey() {
+  let k = ls.get("duerust-key");
+  if (typeof k !== "string" || !/^[0-9a-f]{32,64}$/.test(k)) {
+    const a = new Uint8Array(16); crypto.getRandomValues(a);
+    k = Array.from(a, b => b.toString(16).padStart(2, "0")).join(""); ls.set("duerust-key", k);
+  }
+  return k;
+}
 function SupaStore() {
-  const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { db: { schema: CFG.schema || "duerust" } });
-  let user = null;
+  const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  const key = deviceKey();
+  let me = null;
   const chk = r => { if (r.error) throw r.error; return r.data; };
+  const rpc = async (fn, args) => chk(await sb.rpc(fn, args || {}));
   return {
     live: true,
-    async probe() { chk(await sb.from("places").select("id").limit(1)); },
-    async init(onAuth) {
-      const { data } = await sb.auth.getSession();
-      user = data.session ? data.session.user : null;
-      sb.auth.onAuthStateChange((_e, s) => { const u = s ? s.user : null; if ((u && u.id) !== (user && user.id)) { user = u; onAuth(); } });
-    },
-    uid: () => user ? user.id : null,
-    async isAdmin() { if (!user) return false; const r = await sb.rpc("am_admin"); return r.data === true; },
-    async adminSet(id, status, star) { chk(await sb.rpc("admin_set", { p_place: id, p_status: status, p_star: star })); },
-    async signIn(email) { chk(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname } })); },
-    async signOut() { await sb.auth.signOut(); user = null; },
-    async profile() {
-      if (!user) return null;
-      const got = chk(await sb.from("profiles").select("*").eq("id", user.id).maybeSingle());
-      if (got) return got;
-      const p = { id: user.id, name: (user.email || "Tourist").split("@")[0].slice(0, 40) || "Tourist", role: "tourist" };
-      return chk(await sb.from("profiles").insert(p).select().single());
-    },
-    async saveProfile(p) { chk(await sb.from("profiles").update({ name: p.name, role: p.role }).eq("id", user.id)); },
-    async names(ids) { if (!ids.length) return {}; const d = chk(await sb.from("profiles").select("id,name").in("id", ids)); return Object.fromEntries(d.map(r => [r.id, r.name])); },
-    async places() {
-      const [p, s] = await Promise.all([sb.from("places").select("*").order("created_at", { ascending: false }).limit(500), sb.rpc("place_stats")]);
-      const list = chk(p), st = Object.fromEntries((s.data || []).map(r => [r.place_id, r]));
-      return list.map(x => Object.assign(x, { st: normStats(st[x.id]) }));
-    },
-    async ratings(pid) { return chk(await sb.from("ratings").select("*").eq("place_id", pid).order("created_at", { ascending: false })); },
-    async myRatingsCount() { if (!user) return 0; const r = await sb.from("ratings").select("place_id", { count: "exact", head: true }).eq("user_id", user.id); return r.count || 0; },
+    async init() { me = await rpc("duerust_start", { p_key: key }); me.fresh = true; },
+    uid: () => me ? me.id : null,
+    async isAdmin() { return !!(me && me.admin); },
+    async adminCode(code) { const ok = await rpc("duerust_admin_code", { p_key: key, p_code: code }); if (ok && me) me.admin = true; return ok; },
+    async adminSet(id, status, star) { await rpc("duerust_admin_setzen", { p_key: key, p_place: id, p_status: status, p_star: star }); },
+    async signIn() {}, async signOut() {},
+    async profile() { if (!me) await this.init(); return { id: me.id, name: me.name, role: me.role }; },
+    async saveProfile(p) { await rpc("duerust_profil", { p_key: key, p_name: p.name, p_role: p.role }); if (me) { me.name = p.name; me.role = p.role; } },
+    async names(ids) { if (!ids.length) return {}; return await rpc("duerust_namen", { p_ids: ids.filter(i => /^[0-9a-f-]{36}$/.test(i)) }); },
+    async places() { return (await rpc("duerust_orte", { p_key: key })).map(x => Object.assign(x, { st: normStats(x.st) })); },
+    async ratings(pid) { return await rpc("duerust_bewertungen", { p_place: pid, p_key: key }); },
+    async myRatingsCount() { if (me && me.fresh) { me.fresh = false; return +me.ratings || 0; } const r = await rpc("duerust_start", { p_key: key }); return +r.ratings || 0; },
     async savePlace(doc, id) {
-      if (id) { const d = Object.assign({}, doc, { updated_at: new Date().toISOString() }); delete d.kind; chk(await sb.from("places").update(d).eq("id", id)); }
-      else chk(await sb.from("places").insert(doc));
+      await rpc("duerust_ort_speichern", { p_key: key, p_id: id || null, p_kind: doc.kind || "tipp", p_name: doc.name, p_cat: doc.cat, p_dist: doc.dist,
+        p_addr: doc.addr || "", p_descr: doc.descr || "", p_items: doc.items || [], p_level: doc.level || null });
     },
-    async deletePlace(id) { chk(await sb.from("places").delete().eq("id", id)); },
-    async rate(pid, r) { chk(await sb.from("ratings").upsert(Object.assign({ place_id: pid, user_id: user.id }, r))); },
-    async view(pid) { try { await sb.rpc("track_view", { p_place: pid, p_visitor: visitorId() }); } catch (e) {} },
-    async messages() { return chk(await sb.from("messages").select("*").order("id", { ascending: false }).limit(100)).reverse(); },
-    onMessages(cb) { sb.channel("duerust-chat").on("postgres_changes", { event: "*", schema: CFG.schema || "duerust", table: "messages" }, () => cb()).subscribe(); },
-    async send(body, photo) { const m = { body }; if (photo) m.photo = photo; chk(await sb.from("messages").insert(m)); },
-    async delMessage(id) { chk(await sb.from("messages").delete().eq("id", id)); },
+    async deletePlace(id) { await rpc("duerust_ort_loeschen", { p_key: key, p_id: id }); },
+    async rate(pid, r) { await rpc("duerust_bewerten", { p_key: key, p_place: pid, p_stars: r.stars, p_kept: typeof r.kept === "boolean" ? r.kept : null, p_body: r.body || "", p_photo: r.photo || null }); },
+    async view(pid) { try { await rpc("duerust_aufruf", { p_place: pid, p_visitor: visitorId() }); } catch (e) {} },
+    async messages() { return await rpc("duerust_nachrichten"); },
+    onMessages(cb) { try { sb.channel("duerust-chat").on("postgres_changes", { event: "*", schema: "duerust", table: "messages" }, () => cb()).subscribe(); } catch (e) {} },
+    async send(body, photo) { await rpc("duerust_senden", { p_key: key, p_body: body, p_photo: photo || null }); },
+    async delMessage(id) { await rpc("duerust_nachricht_loeschen", { p_key: key, p_id: id }); },
     async upload(blob) {
-      const path = user.id + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
+      const path = "g/" + (me ? me.id : "x") + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
       chk(await sb.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg" }));
       return sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
     }
@@ -146,7 +143,7 @@ function DemoStore() {
     info: { key: p.id, level: p.level, d: p.descr, tip: p.tip || null, src: p.src }, created_at: "2026-11-01T00:00:00Z" }));
   return {
     live: false,
-    async init() {}, uid: () => d.me.id, async isAdmin() { return true; },
+    async init() {}, uid: () => d.me.id, async isAdmin() { return true; }, async adminCode() { return true; },
     async adminSet(id, status, star) { d.admin[id] = { status, star }; save(); },
     async signIn() {}, async signOut() {},
     async profile() { return d.me; },
@@ -191,7 +188,9 @@ function toast(m) { const e = $("#toast"); e.textContent = m; e.style.display = 
 function errMsg(e) {
   const m = (e && (e.message || e.error_description)) || "";
   if (/row-level security|not allowed|permission denied/i.test(m)) return t("e_rls");
-  if (/rate limit/i.test(m)) return t("e_rate");
+  if (/rate limit|too many/i.test(m)) return t("e_many");
+  if (/own place/i.test(m)) return t("own");
+  if (/login|bad key/i.test(m)) return t("e_gen");
   if (/quota|storage/i.test(m)) return t("e_quota");
   return t("e_gen");
 }
@@ -289,7 +288,7 @@ function renderPlaces() {
       h("button", { class: "btn sm", type: "button", style: "align-self:flex-start", onclick: () => openForm() }, t("recommend"))));
     return;
   }
-  put(box, arr.map(p => placeCard(p, false)));
+  put(box, arr.map(p => placeCard(p, false)), impLink());
 }
 
 /* ---------- Stars ---------- */
@@ -589,17 +588,6 @@ function shareBox() {
 function trustBox() { return h("div", { class: "card" }, h("h3", null, t("tr_t")), h("p", null, t("tr1")), h("p", null, t("tr2")), h("p", null, t("tr3"))); }
 function renderProfil() {
   const v = $("#v-profil");
-  if (store.live && !store.uid()) {
-    const em = h("input", { type: "email", id: "loginEmail", autocomplete: "email", placeholder: "name@mail.com", required: true });
-    const btn = h("button", { class: "btn pri", type: "submit" }, t("li_send"));
-    put(v, h("h2", null, t("li_t")),
-      h("form", { class: "card", onsubmit: async e => {
-          e.preventDefault(); btn.disabled = true;
-          try { await store.signIn(em.value.trim()); put(v, h("h2", null, t("li_sent_t")), h("p", null, t("li_sent", { m: em.value.trim() }))); } catch (er) { toast(errMsg(er)); btn.disabled = false; }
-        } }, h("p", null, t("li_d")), h("label", { for: "loginEmail" }, t("li_mail"), em), btn, h("p", { class: "muted" }, t("li_note"))),
-      shareBox(), trustBox());
-    return;
-  }
   if (!S.me) { put(v, h("p", { class: "muted" }, t("loading"))); return; }
   const me = S.me, myPlaces = S.places.filter(p => p.owner && p.owner === store.uid()), favs = S.places.filter(p => S.favs.has(p.id));
   const nm = h("input", { type: "text", id: "pName", maxlength: "40", value: me.name });
@@ -618,7 +606,19 @@ function renderProfil() {
     h("form", { class: "card", onsubmit: e => { e.preventDefault(); const n = nm.value.trim(); if (n) saveProfile({ name: n.slice(0, 40) }); } },
       h("label", { for: "pName" }, t("name_l"), nm), h("button", { class: "btn sm", type: "submit", style: "align-self:flex-start" }, t("name_save")), h("p", { class: "muted" }, t("name_tip"))),
     trustBox(),
-    store.live ? h("button", { class: "btn", type: "button", style: "align-self:flex-start", onclick: async () => { await store.signOut(); S.me = null; S.admin = false; afterAuth(); } }, t("logout")) : null);
+    store.live ? h("p", { class: "muted" }, t("anon_note")) : null,
+    store.live && !S.admin ? adminCodeBox() : null,
+    impLink());
+}
+function impLink() { return h("p", { class: "meta", style: "text-align:center;padding:8px 0" }, h("a", { href: "impressum.html" }, t("imp"))); }
+function adminCodeBox() {
+  const inp = h("input", { type: "text", id: "admCode", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", maxlength: "20" });
+  return h("details", { class: "card" }, h("summary", { class: "meta", style: "cursor:pointer" }, t("adm_code_t")),
+    h("form", { style: "display:flex;flex-direction:column;gap:8px;margin-top:8px", onsubmit: async e => {
+        e.preventDefault();
+        try { if (await store.adminCode(inp.value)) { S.admin = true; toast(t("adm_code_ok")); renderProfil(); loadPlaces(); renderChat(); } else toast(t("adm_code_bad")); }
+        catch (er) { toast(errMsg(er)); }
+      } }, h("label", { for: "admCode" }, t("adm_code_l"), inp), h("button", { class: "btn sm", type: "submit", style: "align-self:flex-start" }, t("adm_code_btn"))));
 }
 async function saveProfile(patch) {
   const p = Object.assign({}, S.me, patch);
@@ -663,13 +663,12 @@ $("#sheet").addEventListener("click", e => { if (e.target.id === "sheet") closeS
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
 
 async function boot() {
+  setupLang(); renderAll(); route();
   /* Live-Modus nur, wenn die Datenbank antwortet; sonst weiter im Demo-Modus */
   if (store.live) {
-    try { await store.probe(); }
-    catch (e) { console.warn("Dürüst: Live-Datenbank nicht erreichbar, Demo-Modus aktiv.", e && (e.code || e.message)); store = DemoStore(); PHOTO_PREFIX = "data:image/jpeg;base64,"; }
+    try { await store.init(); }
+    catch (e) { console.warn("Dürüst: Live-Datenbank nicht erreichbar, Demo-Modus aktiv.", e && (e.code || e.message)); store = DemoStore(); PHOTO_PREFIX = "data:image/jpeg;base64,"; renderAll(); }
   }
-  setupLang(); renderAll(); route();
-  try { await store.init(afterAuth); } catch (e) {}
   await afterAuth();
   store.onMessages(() => loadChat());
   await Promise.all([loadPlaces(), loadChat()]);
